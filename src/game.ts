@@ -16,7 +16,7 @@ interface EntityPosition extends Position {
 
 type Player = EntityPosition & { kind: 'player' };
 type Rocket = EntityPosition & { kind: 'rocket' };
-type Torpedo = EntityPosition & { kind: 'torpedo' };
+type Torpedo = EntityPosition & { kind: 'torpedo'; firedBy: number };
 type Explosion = EntityPosition & { kind: 'explosion' };
 
 interface Alien extends EntityPosition {
@@ -94,8 +94,8 @@ export class Game {
       case 'ArrowDown': this.moveY = 5; break;
       case ' ': {
         const { x, y } = this.player;
-        this.spawnMissile('rocket', x + 95, y + 5);
-        this.spawnMissile('rocket', x + 95, y + 85);
+        this.spawnMissile({ kind: 'rocket', x: x + 95, y: y + 5 });
+        this.spawnMissile({ kind: 'rocket', x: x + 95, y: y + 85 });
         break;
       }
     }
@@ -166,7 +166,12 @@ export class Game {
     this.impactTargets.delete(source.id);
 
     // Preserve stage order when more than one target reports the same source.
-    const target = this.entities.find((entity) => targets.has(entity.id));
+    // The impact registry can report the torpedo and its launcher from different frames.
+    const target = this.entities.find((entity) =>
+      targets.has(entity.id)
+      && !(source.kind === 'torpedo' && source.firedBy === entity.id)
+      && !(entity.kind === 'torpedo' && entity.firedBy === source.id),
+    );
     if (!target || target.kind === 'explosion') return;
 
     this.impact(target, playerBounds);
@@ -217,14 +222,19 @@ export class Game {
       steer: Math.round(Math.random() * 50) + 10,
       changeCounter: 0,
       shootTimer: window.setInterval(() => {
-        this.spawnMissile('torpedo', alien.x - 10, alien.y + ALIEN_HEIGHT / 2 - 10);
+        this.spawnMissile({
+          kind: 'torpedo',
+          x: alien.x - 10,
+          y: alien.y + ALIEN_HEIGHT / 2 - 10,
+          firedBy: alien.id,
+        });
       }, 200 + Math.round(Math.random() * 1000)),
     };
     this.entities.push(alien);
   }
 
-  private spawnMissile(kind: 'rocket' | 'torpedo', x: number, y: number): void {
-    this.entities.push({ kind, id: this.nextId++, x, y });
+  private spawnMissile(missile: Omit<Rocket, 'id'> | Omit<Torpedo, 'id'>): void {
+    this.entities.push({ ...missile, id: this.nextId++ });
   }
 
   private remove(entity: Entity): void {
