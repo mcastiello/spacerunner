@@ -1,6 +1,24 @@
-import { Circle, FillStyle, PixiContainer, PixiGraphics, PointerContext } from '@mcastiello/pixi-reactive';
+import { Circle, FillStyle, PixiContainer, PixiGraphics, PointerContext, ShapeTexture } from '@mcastiello/pixi-reactive';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import type { Game } from './game';
+
+const gradientSize = 128;
+
+function createThumbGradient() {
+  const canvas = document.createElement('canvas');
+  canvas.width = gradientSize;
+  canvas.height = gradientSize;
+  const context = canvas.getContext('2d');
+  if (!context) return;
+
+  const center = gradientSize / 2;
+  const gradient = context.createRadialGradient(center, center, center * 0.6, center, center, center);
+  gradient.addColorStop(0, 'white');
+  gradient.addColorStop(1, 'rgba(255, 255, 255, 0.5)');
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, gradientSize, gradientSize);
+  return canvas.toDataURL();
+}
 
 interface MobileJoystickProps {
   x: number;
@@ -12,11 +30,13 @@ interface MobileJoystickProps {
 export function MobileJoystick({ x, y, radius, game }: MobileJoystickProps) {
   const pointer = useContext(PointerContext);
   const [pressed, setPressed] = useState(false);
+  const [thumbGradient] = useState(createThumbGradient);
   const active = pressed && pointer.selected && pointer.over;
   const deltaX = active ? pointer.x - x : 0;
   const deltaY = active ? pointer.y - y : 0;
   const distance = Math.hypot(deltaX, deltaY);
   const thumbRadius = radius / 2;
+  const gradientScale = thumbRadius * 2 / gradientSize;
   const maxOffset = radius - thumbRadius;
   const scale = distance > maxOffset ? maxOffset / distance : 1;
 
@@ -64,7 +84,15 @@ export function MobileJoystick({ x, y, radius, game }: MobileJoystickProps) {
       </PixiGraphics>
       <PixiGraphics name="joystick-thumb" x={x + deltaX * scale} y={y + deltaY * scale} zIndex={1}>
         <Circle x={0} y={0} radius={thumbRadius}>
-          <FillStyle color={0xff0000} alpha={0.4} />
+          <FillStyle color={0xff0000} alpha={0.4}>
+            <ShapeTexture
+              src={thumbGradient}
+              x={-thumbRadius}
+              y={-thumbRadius}
+              scaleX={gradientScale}
+              scaleY={gradientScale}
+            />
+          </FillStyle>
         </Circle>
       </PixiGraphics>
     </PixiContainer>
