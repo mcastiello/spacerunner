@@ -1,7 +1,7 @@
 import { AnimationContext, PixiCanvas, RenderingContext } from '@mcastiello/pixi-reactive';
 import { useCallback, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { enterFullscreen, exitFullscreen } from './fullscreen';
+import { setupMobileFullscreen } from './fullscreen';
 import { Game, MOBILE_JOYSTICK_INSET, MOBILE_JOYSTICK_RADIUS } from './game';
 import { Intro } from './intro';
 import { MobileJoystick } from './mobile-joystick';
@@ -26,7 +26,6 @@ function hasMobileControls() {
 
 function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   const [game] = useState(() => new Game());
-  const [mobile] = useState(hasMobileControls);
   const animation = useAnimationClock();
   const { frameId } = animation;
   const { width, height } = useContext(RenderingContext);
@@ -48,15 +47,9 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   const start = useCallback(() => {
     if (game.phase !== 'intro') return;
 
-    if (mobile && root) {
-      // The fullscreen request needs the user activation from the Start tap.
-      void enterFullscreen(root).then(() => {
-        if (game.phase === 'results' || game.phase === 'intro') return exitFullscreen(root);
-      });
-    }
     game.start(mobile);
     redraw();
-  }, [game, mobile]);
+  }, [game]);
 
   const back = useCallback(() => {
     game.backToIntro();
@@ -64,10 +57,6 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   }, [game]);
 
   useEffect(() => () => game.dispose(), [game]);
-
-  useEffect(() => {
-    if (mobile && phase === 'results' && root) void exitFullscreen(root);
-  }, [mobile, phase]);
 
   useLayoutEffect(() => {
     if (fieldWidth && fieldHeight) {
@@ -103,6 +92,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
         width={width}
         height={height}
         onStart={start}
+        onExit={exitGame}
       />
       {inRound && <ScoreHud width={width} height={height} score={score} />}
       {playing && mobile && (
@@ -152,6 +142,14 @@ function SpaceRunner() {
 
 const root = document.getElementById('game');
 if (!root) throw new Error('Missing Space Runner mount element.');
+
+const mobile = hasMobileControls();
+const leaveFullscreen = mobile ? setupMobileFullscreen(root) : undefined;
+
+async function exitGame() {
+  if (leaveFullscreen) await leaveFullscreen();
+  window.location.href = 'https://github.com/mcastiello/spacerunner';
+}
 
 const app = createRoot(root);
 const render = () => app.render(<SpaceRunner />);

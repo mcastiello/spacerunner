@@ -63,9 +63,10 @@ interface IntroProps {
   width: number;
   height: number;
   onStart: () => void;
+  onExit: () => void;
 }
 
-export function Intro({ active, ready, progress, width, height, onStart }: IntroProps) {
+export function Intro({ active, ready, progress, width, height, onStart, onExit }: IntroProps) {
   const { textures } = useContext(TextureContext);
   const { frameId, elapsed } = useContext(AnimationContext);
   const hasSplash = ['title', 'progress', 'bar'].every((name) => {
@@ -130,7 +131,7 @@ export function Intro({ active, ready, progress, width, height, onStart }: Intro
             zIndex={2}
           />
           <MenuButton label="Start" x={centerX} y={centerY} scale={scale} zIndex={3} onClick={onStart} />
-          <MenuButton label="Exit" x={centerX} y={height - 65 * scale} scale={scale} zIndex={4} onClick={exit} />
+          <MenuButton label="Exit" x={centerX} y={height - 65 * scale} scale={scale} zIndex={4} onClick={onExit} />
         </PixiContainer>
       )}
       <PixiGraphics alpha={splashAlpha} zIndex={1}>
@@ -167,8 +168,4 @@ export function Intro({ active, ready, progress, width, height, onStart }: Intro
       )}
     </PixiContainer>
   );
-}
-
-function exit() {
-  window.location.href = 'https://github.com/mcastiello/spacerunner';
 }
