@@ -2,7 +2,7 @@ import { AnimationContext, PixiContainer, PixiSprite, PixiTilingSprite, type Par
 import { PixiParticles } from '@mcastiello/pixi-reactive-particles';
 import { useCallback, useContext, useMemo, useState, type ContextType, type ReactNode, type RefObject } from 'react';
 import { explosion, rocketThruster, shipThruster } from './effects';
-import { hitBoxes, PLAYER_SIZE, type CollidableEntity, type Entity, type Game, type PlayerBounds } from './game';
+import { ALIEN_SIZE, hitBoxes, PLAYER_SIZE, type CollidableEntity, type Entity, type Game, type PlayerBounds } from './game';
 
 export type PlayerContainer = ContextType<typeof ParentContext>['parent'];
 
@@ -24,7 +24,7 @@ interface Viewport {
 
 const hulls = {
   player: { texture: 'spaceship', width: PLAYER_SIZE.width },
-  alien: { texture: 'enemy-ship', width: 140 },
+  alien: { texture: 'enemy-ship', width: ALIEN_SIZE.width },
   rocket: { texture: 'large-missile', width: hitBoxes.rocket.width },
   torpedo: { texture: 'enemy-missile', width: hitBoxes.torpedo.width },
 };

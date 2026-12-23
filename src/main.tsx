@@ -27,7 +27,7 @@ function hasMobileControls() {
 function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   const [game] = useState(() => new Game());
   const animation = useAnimationClock();
-  const { frameId } = animation;
+  const { frameId, elapsed } = animation;
   const { width, height } = useContext(RenderingContext);
   const portrait = width < height;
   const along = portrait ? height : width;
@@ -60,7 +60,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
 
   useLayoutEffect(() => {
     if (fieldWidth && fieldHeight) {
-      game.resize(fieldWidth, fieldHeight, portrait);
+      game.resize(fieldWidth, fieldHeight, portrait, scale);
       redraw();
     }
   }, [game, fieldWidth, fieldHeight, portrait, scale]);
@@ -69,9 +69,9 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
     if (frameId === lastFrame.current) return;
     lastFrame.current = frameId;
     if (!inRound) return;
-    game.step(playing ? playerBounds(ship.current) : undefined);
+    game.step(playing ? playerBounds(ship.current) : undefined, undefined, elapsed);
     redraw();
-  }, [frameId, game, inRound, playing]);
+  }, [elapsed, frameId, game, inRound, playing]);
 
   if (!width || !height) return null;
 
