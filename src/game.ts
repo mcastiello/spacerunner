@@ -1,4 +1,4 @@
-export type Phase = 'intro' | 'playing' | 'defeat';
+export type Phase = 'intro' | 'playing' | 'defeat' | 'results';
 
 export interface PlayerBounds {
   width: number;
@@ -54,6 +54,7 @@ function clamp(value: number, minimum: number, maximum: number): number {
 
 export class Game {
   phase: Phase = 'intro';
+  score = 0;
   readonly player: Player = { kind: 'player', id: 0, x: 30, y: 241 };
   readonly entities: Entity[] = [];
   readonly background = { galaxy: 0, slowStars: 0, fastStars: 0 };
@@ -62,19 +63,36 @@ export class Game {
   private nextId = 1;
   private moveX = 0;
   private moveY = 0;
+  private width = 800;
+  private height = 600;
+  private portrait = false;
   private alienSpawnTimer?: number;
-  private returnToIntroTimer?: number;
+  private defeatTimer?: number;
 
   start(): void {
     if (this.phase !== 'intro') return;
 
+    this.score = 0;
+    this.player.x = 30;
+    this.player.y = Math.round((this.height - PLAYER_SIZE.height) / 2);
     this.phase = 'playing';
     this.entities.push(this.player);
     this.alienSpawnTimer = window.setInterval(() => this.spawnAlien(), 2000);
   }
 
+  resize(width: number, height: number, portrait: boolean): void {
+    this.width = width;
+    this.height = height;
+    this.portrait = portrait;
+    this.impactTargets.clear();
+  }
+
+  backToIntro(): void {
+    if (this.phase === 'results') this.phase = 'intro';
+  }
+
   step(playerBounds: PlayerBounds = PLAYER_SIZE): void {
-    if (this.phase === 'intro') return;
+    if (this.phase === 'intro' || this.phase === 'results') return;
 
     this.background.galaxy -= 0.05;
     this.background.slowStars -= 1;
@@ -114,7 +132,7 @@ export class Game {
   }
 
   reportImpact(targetId: number, sources: string[]): void {
-    if (this.phase === 'intro') return;
+    if (this.phase === 'intro' || this.phase === 'results') return;
 
     // The target's ImpactContext callback reports the IDs of sources that hit it.
     for (const source of sources) {
@@ -127,9 +145,9 @@ export class Game {
 
   dispose(): void {
     window.clearInterval(this.alienSpawnTimer);
-    window.clearTimeout(this.returnToIntroTimer);
+    window.clearTimeout(this.defeatTimer);
     this.alienSpawnTimer = undefined;
-    this.returnToIntroTimer = undefined;
+    this.defeatTimer = undefined;
     this.clearEntities();
     this.stopMoving();
     this.phase = 'intro';
@@ -137,17 +155,20 @@ export class Game {
 
   private update(entity: Entity, playerBounds: PlayerBounds): void {
     switch (entity.kind) {
-      case 'player':
-        entity.x = clamp(entity.x + this.moveX, 30, 770 - playerBounds.width);
-        entity.y = clamp(entity.y + this.moveY, 10, 590 - playerBounds.height);
+      case 'player': {
+        const worldMoveX = this.portrait ? -this.moveY : this.moveX;
+        const worldMoveY = this.portrait ? this.moveX : this.moveY;
+        entity.x = clamp(entity.x + worldMoveX, 30, this.width - 30 - playerBounds.width);
+        entity.y = clamp(entity.y + worldMoveY, 10, this.height - 10 - playerBounds.height);
         break;
+      }
       case 'alien':
         this.updateAlien(entity);
         break;
       case 'rocket':
       case 'torpedo':
         entity.x += entity.kind === 'rocket' ? 15 : -15;
-        if (entity.x > 1000 || entity.x < -50) this.remove(entity);
+        if (entity.x > this.width + 200 || entity.x < -50) this.remove(entity);
         break;
       case 'explosion':
         break;
@@ -156,7 +177,7 @@ export class Game {
 
   private updateAlien(alien: Alien): void {
     alien.x -= 5;
-    alien.y = clamp(alien.y + alien.direction, 10, 590 - ALIEN_HEIGHT);
+    alien.y = clamp(alien.y + alien.direction, 10, this.height - 10 - ALIEN_HEIGHT);
 
     if (alien.changeCounter === 10) {
       if (Math.round(Math.random() * 10000) % alien.steer === 0) alien.direction *= -1;
@@ -178,6 +199,12 @@ export class Game {
     );
     if (!target) return;
 
+    if (this.phase === 'playing' && (source.kind === 'rocket' || target.kind === 'rocket')) {
+      const destroyed = source.kind === 'rocket' ? target : source;
+      if (destroyed.kind === 'torpedo') this.score += 1;
+      if (destroyed.kind === 'alien') this.score += 10;
+    }
+
     this.impact(target, playerBounds);
     this.impact(source, playerBounds);
   }
@@ -196,7 +223,7 @@ export class Game {
     if (entity.kind === 'player') {
       this.stopMoving();
       entity.x = 30;
-      entity.y = Math.round(300 - playerBounds.height / 2);
+      entity.y = Math.round((this.height - playerBounds.height) / 2);
       this.remove(entity);
       this.defeat();
       return;
@@ -209,10 +236,10 @@ export class Game {
     this.phase = 'defeat';
     window.clearInterval(this.alienSpawnTimer);
     this.alienSpawnTimer = undefined;
-    this.returnToIntroTimer = window.setTimeout(() => {
+    this.defeatTimer = window.setTimeout(() => {
       this.clearEntities();
-      this.phase = 'intro';
-      this.returnToIntroTimer = undefined;
+      this.phase = 'results';
+      this.defeatTimer = undefined;
     }, 2000);
   }
 
@@ -220,8 +247,8 @@ export class Game {
     const alien: Alien = {
       kind: 'alien',
       id: this.nextId++,
-      x: 850,
-      y: Math.round((600 - ALIEN_HEIGHT) * Math.random()),
+      x: this.width + 50,
+      y: Math.round((this.height - ALIEN_HEIGHT) * Math.random()),
       direction: Math.round(Math.random() * 100) % 2 === 0 ? 1 : -1,
       steer: Math.round(Math.random() * 50) + 10,
       changeCounter: 0,

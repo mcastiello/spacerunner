@@ -1,9 +1,10 @@
-import { AnimationContext, PixiCanvas } from '@mcastiello/pixi-reactive';
-import { useCallback, useContext, useEffect, useReducer, useRef, useState } from 'react';
+import { AnimationContext, PixiCanvas, RenderingContext } from '@mcastiello/pixi-reactive';
+import { useCallback, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Game } from './game';
 import { Intro } from './intro';
 import { playerBounds, Playfield, type PlayerContainer } from './playfield';
+import { ScoreHud, ScoreScreen } from './score-screen';
 import { ShipControls } from './ship-controls';
 
 const assetNames = [
@@ -17,31 +18,69 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   const [game] = useState(() => new Game());
   const animation = useAnimationClock();
   const { frameId } = animation;
+  const { width, height } = useContext(RenderingContext);
+  const portrait = width < height;
+  const along = portrait ? height : width;
+  const across = portrait ? width : height;
+  const scale = Math.min(along / 800, across / 600) || 1;
+  const fieldWidth = along / scale;
+  const fieldHeight = across / scale;
   const ship = useRef<PlayerContainer | null>(null);
   const [, redraw] = useReducer((previous: number) => previous + 1, 0);
   const lastFrame = useRef(0);
-  const intro = game.phase === 'intro';
+  const { phase, score } = game;
+  const playing = phase === 'playing';
+  const inRound = playing || phase === 'defeat';
 
   const start = useCallback(() => {
     game.start();
     redraw();
   }, [game]);
 
+  const back = useCallback(() => {
+    game.backToIntro();
+    redraw();
+  }, [game]);
+
   useEffect(() => () => game.dispose(), [game]);
+
+  useLayoutEffect(() => {
+    if (fieldWidth && fieldHeight) {
+      game.resize(fieldWidth, fieldHeight, portrait);
+      redraw();
+    }
+  }, [game, fieldWidth, fieldHeight, portrait, scale]);
 
   useEffect(() => {
     if (frameId === lastFrame.current) return;
     lastFrame.current = frameId;
-    if (intro) return;
-    game.step(game.phase === 'playing' ? playerBounds(ship.current) : undefined);
+    if (!inRound) return;
+    game.step(playing ? playerBounds(ship.current) : undefined);
     redraw();
-  }, [frameId, game, intro]);
+  }, [frameId, game, inRound, playing]);
+
+  if (!width || !height) return null;
 
   return (
     <AnimationContext.Provider value={animation}>
-      {ready && <Playfield game={game} ship={ship} />}
-      {game.phase === 'playing' && <ShipControls game={game} />}
-      <Intro active={intro} ready={ready} progress={progress} onStart={start} />
+      {ready && (
+        <Playfield
+          game={game}
+          ship={ship}
+          viewport={{ width: fieldWidth, height: fieldHeight, scale, portrait }}
+        />
+      )}
+      {playing && <ShipControls game={game} />}
+      <Intro
+        active={phase === 'intro'}
+        ready={ready}
+        progress={progress}
+        width={width}
+        height={height}
+        onStart={start}
+      />
+      {inRound && <ScoreHud width={width} height={height} score={score} />}
+      {phase === 'results' && <ScoreScreen width={width} height={height} score={score} onBack={back} />}
     </AnimationContext.Provider>
   );
 }
@@ -68,8 +107,6 @@ function SpaceRunner() {
   return (
     <PixiCanvas
       id="spaceRunner"
-      width={800}
-      height={600}
       textures={textures}
       onLoadProgress={setProgress}
       onAllTexturesLoaded={() => setReady(true)}

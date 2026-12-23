@@ -1,6 +1,6 @@
 import { AnimationContext, PixiContainer, PixiSprite, PixiTilingSprite, type ParentContext } from '@mcastiello/pixi-reactive';
 import { PixiParticles } from '@mcastiello/pixi-reactive-particles';
-import { useCallback, useContext, useState, type ContextType, type ReactNode, type RefObject } from 'react';
+import { useCallback, useContext, useMemo, useState, type ContextType, type ReactNode, type RefObject } from 'react';
 import { explosion, rocketThruster, shipThruster } from './effects';
 import { hitBoxes, type CollidableEntity, type Entity, type Game, type PlayerBounds } from './game';
 
@@ -15,14 +15,20 @@ interface ExhaustParticle {
   texture: { orig: PlayerBounds };
 }
 
-const hullTextures = {
-  player: 'spaceship',
-  alien: 'enemy-ship',
-  rocket: 'large-missile',
-  torpedo: 'enemy-missile',
-};
+interface Viewport {
+  width: number;
+  height: number;
+  scale: number;
+  portrait: boolean;
+}
 
 const shipSize = { width: 140, height: 118 };
+const hulls = {
+  player: { texture: 'spaceship', width: shipSize.width },
+  alien: { texture: 'enemy-ship', width: 140 },
+  rocket: { texture: 'large-missile', width: hitBoxes.rocket.width },
+  torpedo: { texture: 'enemy-missile', width: hitBoxes.torpedo.width },
+};
 const pausedAnimation = {
   frameId: 0,
   elapsed: 0,
@@ -79,14 +85,31 @@ export function playerBounds(ship: PlayerContainer | null): PlayerBounds {
   return { width: right - left, height: bottom - top };
 }
 
-export function Playfield({ game, ship }: { game: Game; ship: RefObject<PlayerContainer | null> }) {
+interface PlayfieldProps {
+  game: Game;
+  ship: RefObject<PlayerContainer | null>;
+  viewport: Viewport;
+}
+
+export function Playfield({ game, ship, viewport }: PlayfieldProps) {
   const { phase, player, entities, background } = game;
+  const { width, height, portrait, scale } = viewport;
   const playing = phase === 'playing';
+  const impactLayout = `${width}:${height}:${scale}:${portrait}`;
+
   return (
-    <PixiContainer visible={phase !== 'intro'} zIndex={0} name="playfield">
-      <PixiTilingSprite texture="galaxy" width={800} height={600} tileX={background.galaxy} zIndex={0} />
-      <PixiTilingSprite texture="slow-stars" width={800} height={600} tileX={background.slowStars} zIndex={1} />
-      <PixiTilingSprite texture="fast-stars" width={800} height={600} tileX={background.fastStars} alpha={0.7} zIndex={2} />
+    <PixiContainer
+      visible={playing || phase === 'defeat'}
+      y={portrait ? width * scale : 0}
+      rotation={portrait ? -Math.PI / 2 : 0}
+      scaleX={scale}
+      scaleY={scale}
+      zIndex={0}
+      name="playfield"
+    >
+      <PixiTilingSprite texture="galaxy" width={width} height={height} tileX={background.galaxy} zIndex={0} />
+      <PixiTilingSprite texture="slow-stars" width={width} height={height} tileX={background.slowStars} zIndex={1} />
+      <PixiTilingSprite texture="fast-stars" width={width} height={height} tileX={background.fastStars} alpha={0.7} zIndex={2} />
       <PixiContainer name="player" x={player.x} y={player.y} visible={playing} sortableChildren zIndex={3}>
         <ParticleAnimation active={playing}>
           <PixiParticles
@@ -98,35 +121,58 @@ export function Playfield({ game, ship }: { game: Game; ship: RefObject<PlayerCo
             zIndex={0}
           />
         </ParticleAnimation>
-        {playing && <Hull game={game} entity={player} />}
+        {playing && <Hull key={impactLayout} game={game} entity={player} viewport={viewport} />}
       </PixiContainer>
-      {entities.map((entity) => entity.kind !== 'player' && <Actor key={entity.id} entity={entity} game={game} />)}
+      {entities.map((entity) => entity.kind !== 'player' && (
+        <Actor key={entity.id} entity={entity} game={game} viewport={viewport} impactLayout={impactLayout} />
+      ))}
     </PixiContainer>
   );
 }
 
-function Actor({ entity, game }: { entity: Exclude<Entity, { kind: 'player' }>; game: Game }) {
+interface ActorProps {
+  entity: Exclude<Entity, { kind: 'player' }>;
+  game: Game;
+  viewport: Viewport;
+  impactLayout: string;
+}
+
+function Actor({ entity, game, viewport, impactLayout }: ActorProps) {
   const { kind, id, x, y } = entity;
   return (
     <PixiContainer x={x} y={y} name={kind} zIndex={id + 3}>
       {kind === 'rocket' && <PixiParticles textures="particle" config={rocketThruster} zIndex={0} />}
-      {kind !== 'explosion' && <Hull game={game} entity={entity} />}
+      {kind !== 'explosion' && <Hull key={impactLayout} game={game} entity={entity} viewport={viewport} />}
       {kind === 'explosion' && <PixiParticles textures="particle" config={explosion} />}
     </PixiContainer>
   );
 }
 
-function Hull({ game, entity }: { game: Game; entity: CollidableEntity }) {
+function Hull({ game, entity, viewport }: { game: Game; entity: CollidableEntity; viewport: Viewport }) {
   const { id, kind } = entity;
+  const { portrait, scale } = viewport;
   const [attached, setAttached] = useState(false);
   const reportImpact = useCallback((sources: string[]) => game.reportImpact(id, sources), [game, id]);
 
+  const impactArea = useMemo(() => {
+    const box = hitBoxes[kind];
+    // ImpactContext offsets are measured from the sprite's transformed bounds.
+    return portrait
+      ? {
+          x: box.y * scale,
+          y: (hulls[kind].width - box.x - box.width) * scale,
+          width: box.height * scale,
+          height: box.width * scale,
+        }
+      : { x: box.x * scale, y: box.y * scale, width: box.width * scale, height: box.height * scale };
+  }, [kind, portrait, scale]);
+
   return (
     <PixiSprite
-      texture={hullTextures[kind]}
+      texture={hulls[kind].texture}
       zIndex={1}
       onAdded={() => setAttached(true)}
-      impactArea={attached ? hitBoxes[kind] : undefined}
+      impactArea={attached ? impactArea : undefined}
       impactClassName={String(id)}
       detectImpacts={attached}
       onImpact={reportImpact}

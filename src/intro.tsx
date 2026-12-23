@@ -18,29 +18,54 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { hyperspace } from './effects';
 import { ParticleAnimation } from './playfield';
 
-const buttonStyle: TextStyle = {
+export const gameFont = {
   fontFamily: 'Orbitron',
-  fontSize: 36,
   fontWeight: FontWeight.Bold,
+} satisfies TextStyle;
+
+const buttonStyle: TextStyle = {
+  ...gameFont,
+  fontSize: 36,
   fill: 'white',
   stroke: 'black',
   strokeThickness: 6,
   align: TextAlign.Center,
 };
 
-const menuButtons = [
-  { label: 'Start', centerY: 300 },
-  { label: 'Exit', centerY: 535 },
-];
+export function menuScale(width: number, height: number) {
+  return Math.min(width, height) / 600;
+}
+
+interface MenuButtonProps {
+  label: string;
+  x: number;
+  y: number;
+  scale: number;
+  zIndex: number;
+  onClick: () => void;
+}
+
+export function MenuButton({ label, x, y, scale, zIndex, onClick }: MenuButtonProps) {
+  return (
+    <PixiContainer x={x - 100 * scale} y={y - 50 * scale} scaleX={scale} scaleY={scale} zIndex={zIndex}>
+      <PixiSprite texture="button" interactive cursor={CursorType.Pointer} onPointerTap={onClick} zIndex={0} />
+      <PixiText x={100} y={50} anchorX={0.5} anchorY={0.5} style={buttonStyle} zIndex={1}>
+        {label}
+      </PixiText>
+    </PixiContainer>
+  );
+}
 
 interface IntroProps {
   active: boolean;
   ready: boolean;
   progress: number;
+  width: number;
+  height: number;
   onStart: () => void;
 }
 
-export function Intro({ active, ready, progress, onStart }: IntroProps) {
+export function Intro({ active, ready, progress, width, height, onStart }: IntroProps) {
   const { textures } = useContext(TextureContext);
   const { frameId, elapsed } = useContext(AnimationContext);
   const hasSplash = ['title', 'progress', 'bar'].every((name) => {
@@ -81,47 +106,55 @@ export function Intro({ active, ready, progress, onStart }: IntroProps) {
   const { loadingTime, fadeFrames, barX, galaxyY } = animation;
   const splashAlpha = 1 - fadeFrames / 20;
   const titleY = 177 - fadeFrames * (15 - 0.375 * (fadeFrames - 1));
+  const scale = menuScale(width, height);
+  const controlsSize = Math.max(width, height, 1024 * scale);
+  const centerX = width / 2;
+  const centerY = height / 2;
 
   return (
     <PixiContainer visible={active} sortableChildren zIndex={1} name="intro">
       {ready && (
         <PixiContainer sortableChildren zIndex={0} name="menu">
-          <PixiTilingSprite texture="galaxy" width={800} height={600} tileY={galaxyY} zIndex={0} />
-          <ParticleAnimation active={active}>
-            <PixiParticles textures="particle" config={hyperspace} zIndex={1} />
-          </ParticleAnimation>
-          <PixiSprite texture="controls" x={-112} y={-212} zIndex={2} />
-          {menuButtons.map(({ label, centerY }, index) => (
-            <PixiContainer key={label} x={300} y={centerY - 50} zIndex={index + 3}>
-              <PixiSprite
-                texture="button"
-                interactive
-                cursor={CursorType.Pointer}
-                onClick={label === 'Exit' ? exit : onStart}
-                zIndex={0}
-              />
-              <PixiText
-                x={100}
-                y={50}
-                anchorX={0.5}
-                anchorY={0.5}
-                style={buttonStyle}
-                zIndex={1}
-              >
-                {label}
-              </PixiText>
-            </PixiContainer>
-          ))}
+          <PixiTilingSprite texture="galaxy" width={width} height={height} tileY={galaxyY} zIndex={0} />
+          <PixiContainer x={centerX - 400 * scale} y={height - 600 * scale} scaleX={scale} scaleY={scale} zIndex={1}>
+            <ParticleAnimation active={active}>
+              <PixiParticles textures="particle" config={hyperspace} />
+            </ParticleAnimation>
+          </PixiContainer>
+          <PixiSprite
+            texture="controls"
+            x={centerX - controlsSize / 2}
+            y={centerY - controlsSize / 2}
+            scaleX={controlsSize / 1024}
+            scaleY={controlsSize / 1024}
+            zIndex={2}
+          />
+          <MenuButton label="Start" x={centerX} y={centerY} scale={scale} zIndex={3} onClick={onStart} />
+          <MenuButton label="Exit" x={centerX} y={height - 65 * scale} scale={scale} zIndex={4} onClick={exit} />
         </PixiContainer>
       )}
       <PixiGraphics alpha={splashAlpha} zIndex={1}>
-        <Rectangle x={0} y={0} width={800} height={600}>
+        <Rectangle x={0} y={0} width={width} height={height}>
           <FillStyle color={0} />
         </Rectangle>
       </PixiGraphics>
-      <PixiSprite texture="title" x={200} y={titleY} zIndex={2} />
+      <PixiSprite
+        texture="title"
+        x={centerX - 200 * scale}
+        y={centerY + (titleY - 300) * scale}
+        scaleX={scale}
+        scaleY={scale}
+        zIndex={2}
+      />
       {splashAlpha > 0 && (
-        <PixiContainer alpha={splashAlpha} x={200} y={400} zIndex={3}>
+        <PixiContainer
+          alpha={splashAlpha}
+          x={centerX - 200 * scale}
+          y={centerY + 100 * scale}
+          scaleX={scale}
+          scaleY={scale}
+          zIndex={3}
+        >
           <PixiTilingSprite
             texture="bar"
             width={Math.max(1, Math.round(loadingTime / 20) * 4)}
