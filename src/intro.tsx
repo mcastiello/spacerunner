@@ -28,7 +28,10 @@ const buttonStyle: TextStyle = {
   align: TextAlign.Center,
 };
 
-const buttonLabels = ['Game 1', 'Game 2', 'Game 3', 'Exit'];
+const menuButtons = [
+  { label: 'Start', centerY: 300 },
+  { label: 'Exit', centerY: 535 },
+];
 
 interface IntroProps {
   active: boolean;
@@ -88,8 +91,8 @@ export function Intro({ active, ready, progress, onStart }: IntroProps) {
             <PixiParticles textures="particle" config={hyperspace} zIndex={1} />
           </ParticleAnimation>
           <PixiSprite texture="controls" x={-112} y={-212} zIndex={2} />
-          {buttonLabels.map((label, index) => (
-            <PixiContainer key={label} x={300} y={170 + index * 105} zIndex={index + 3}>
+          {menuButtons.map(({ label, centerY }, index) => (
+            <PixiContainer key={label} x={300} y={centerY - 50} zIndex={index + 3}>
               <PixiSprite
                 texture="button"
                 interactive

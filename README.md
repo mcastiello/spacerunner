@@ -10,10 +10,11 @@ Use Node.js 24 and pnpm.
 - `pnpm install` installs the locked dependencies.
 - `pnpm dev` builds and serves the game locally.
 - `pnpm lint` and `pnpm typecheck` check the source.
+- `pnpm test` checks collision behavior.
 - `pnpm build` creates the static site in `dist/`. The GitHub Actions workflow builds and publishes it to GitHub Pages on pushes to `master`.
 
 ## Controls
-All the game buttons start the exact the same game. I'm not crazy, it was a test requirement, anyway, once you click on **Game N** you are ready to go.
+Click **Start** to begin the game.
 
 Control the ship with the arrows (*left*, *right*, *top* and *down*) and you can shoot the enemies pressing the *space bar*.
 
