@@ -1,0 +1,59 @@
+import type { ParticleEmitterConfig } from '@mcastiello/pixi-reactive-particles';
+
+function thruster(radius: number, lifetime: number, x: number, y: number): ParticleEmitterConfig {
+  return {
+    alpha: { start: 0.62, end: 0 },
+    scale: { start: 0.25, end: 0.25 },
+    color: { start: 'fff191', end: 'ff622c' },
+    speed: { start: 500, end: 500 },
+    startRotation: { min: 175, max: 185 },
+    rotationSpeed: { min: 50, max: 50 },
+    lifetime: { min: 0.05, max: lifetime },
+    blendMode: 'normal',
+    frequency: 0.001,
+    emitterLifetime: 0,
+    maxParticles: 500,
+    pos: { x, y },
+    spawnType: 'circle',
+    spawnCircle: { x: 0, y: 0, r: radius },
+  };
+}
+
+export const shipThruster = thruster(8, 0.25, 60, 59);
+export const rocketThruster = thruster(1, 0.05, 5, 15);
+
+export const explosion: ParticleEmitterConfig = {
+  alpha: { start: 0.8, end: 0.1 },
+  scale: { start: 1, end: 0.3 },
+  color: { start: 'fd1111', end: 'f7a134' },
+  speed: { start: 200, end: 200 },
+  startRotation: { min: 0, max: 0 },
+  rotationSpeed: { min: 0, max: 0 },
+  lifetime: { min: 0.8, max: 0.8 },
+  frequency: 0.05,
+  emitterLifetime: 0.3,
+  maxParticles: 1000,
+  spawnType: 'burst',
+  particlesPerWave: 20,
+  particleSpacing: 0,
+  angleStart: 0,
+};
+
+export const hyperspace: ParticleEmitterConfig = {
+  alpha: { start: 1, end: 1 },
+  scale: { start: 0.1, end: 0.01 },
+  // The original emitter applied acceleration in place of its speed curve.
+  speed: { start: 200, end: 200, minimumSpeedMultiplier: 1.1 },
+  acceleration: { x: 2, y: 0 },
+  startRotation: { min: 0, max: 360 },
+  noRotation: true,
+  rotationSpeed: { min: 0, max: 0 },
+  lifetime: { min: 1.01, max: 5 },
+  blendMode: 'normal',
+  frequency: 0.001,
+  emitterLifetime: 0,
+  maxParticles: 1000,
+  pos: { x: 400, y: 500 },
+  spawnType: 'circle',
+  spawnCircle: { x: 0, y: 0, r: 0 },
+};

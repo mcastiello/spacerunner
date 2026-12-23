@@ -1,7 +1,16 @@
 # Space Runner
 This is a simple shoot-em-up game that I created for a technical test for **Play'n'Go**.
 
-The game is made using [PIXI](https://www.pixijs.com/) and you can play a live demo [here](http://s18605048.onlinehome-server.info/data/projects/spacerunner/).
+The game uses React, [PixiJS](https://pixijs.com/), and [pixi-reactive](https://mcastiello.github.io/pixi-reactive/). Play it on [GitHub Pages](https://mcastiello.github.io/spacerunner/).
+
+## Development
+
+Use Node.js 24 and pnpm.
+
+- `pnpm install` installs the locked dependencies.
+- `pnpm dev` builds and serves the game locally.
+- `pnpm lint` and `pnpm typecheck` check the source.
+- `pnpm build` creates the static site in `dist/`. The GitHub Actions workflow builds and publishes it to GitHub Pages on pushes to `master`.
 
 ## Controls
 All the game buttons start the exact the same game. I'm not crazy, it was a test requirement, anyway, once you click on **Game N** you are ready to go.
