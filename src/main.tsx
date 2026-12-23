@@ -105,7 +105,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
         />
       )}
       {phase === 'results' && (
-        <ScoreScreen width={width} height={height} score={score} mobile={mobile} onBack={back} onExit={exitGame} />
+        <ScoreScreen width={width} height={height} score={score} onBack={back} onExit={exitGame} />
       )}
     </AnimationContext.Provider>
   );

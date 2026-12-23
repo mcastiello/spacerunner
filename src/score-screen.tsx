@@ -120,8 +120,9 @@ function createScoreCard(score: number, title: CanvasImageSource, galaxy: HTMLIm
   context.strokeStyle = scoreFont.stroke;
   context.lineWidth = scoreFont.strokeThickness * 2;
   context.fillStyle = scoreFont.fill;
-  context.strokeText(`Score: ${score}`, size / 2, scoreY, titleWidth);
-  context.fillText(`Score: ${score}`, size / 2, scoreY, titleWidth);
+  const scoreLabel = `Score: ${formatScore(score)}`;
+  context.strokeText(scoreLabel, size / 2, scoreY, titleWidth);
+  context.fillText(scoreLabel, size / 2, scoreY, titleWidth);
 
   // Encode synchronously so native sharing can use the current tap's activation.
   const encoded = canvas.toDataURL('image/png').split(',')[1];
@@ -195,17 +196,16 @@ function ShareButton({ score, x, y, scale }: ShareButtonProps) {
 }
 
 interface ScoreScreenProps extends ScoreHudProps {
-  mobile: boolean;
   onBack: () => void;
   onExit: () => void;
 }
 
-export function ScoreScreen({ width, height, score, mobile, onBack, onExit }: ScoreScreenProps) {
+export function ScoreScreen({ width, height, score, onBack, onExit }: ScoreScreenProps) {
   const scale = menuScale(width, height);
   const centerX = width / 2;
   const buttonOffset = 112 * scale;
   const buttonY = height - 65 * scale;
-  const scoreY = height / 2 - (mobile ? 40 * scale : 0);
+  const scoreY = height / 2 - 40 * scale;
 
   return (
     <PixiContainer sortableChildren zIndex={3} name="score-screen">
@@ -222,7 +222,7 @@ export function ScoreScreen({ width, height, score, mobile, onBack, onExit }: Sc
           {formatScore(score)}
         </PixiText>
       </PixiContainer>
-      {mobile && <ShareButton score={score} x={centerX} y={buttonY - 112 * scale} scale={scale} />}
+      <ShareButton score={score} x={centerX} y={buttonY - 112 * scale} scale={scale} />
       <MenuButton label="Back" x={centerX - buttonOffset} y={buttonY} scale={scale} zIndex={2} onClick={onBack} />
       <MenuButton label="Exit" x={centerX + buttonOffset} y={buttonY} scale={scale} zIndex={2} onClick={onExit} />
     </PixiContainer>
