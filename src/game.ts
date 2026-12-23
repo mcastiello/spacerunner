@@ -32,7 +32,11 @@ export type Entity = CollidableEntity | Explosion;
 
 type Control = 'ArrowLeft' | 'ArrowUp' | 'ArrowRight' | 'ArrowDown' | ' ';
 
-const PLAYER_SIZE = { width: 140, height: 118 };
+export const PLAYER_SIZE: Readonly<PlayerBounds> = { width: 140, height: 118 };
+export const PLAYER_START_X = 30;
+const MOBILE_PLAYER_START_X = 190;
+const PLAYER_SPEED = 5;
+const JOYSTICK_FIRE_INTERVAL = 240;
 const ALIEN_HEIGHT = 115;
 export const hitBoxes = {
   player: { x: 35, y: 30, width: 50, height: 59 },
@@ -55,7 +59,7 @@ function clamp(value: number, minimum: number, maximum: number): number {
 export class Game {
   phase: Phase = 'intro';
   score = 0;
-  readonly player: Player = { kind: 'player', id: 0, x: 30, y: 241 };
+  readonly player: Player = { kind: 'player', id: 0, x: PLAYER_START_X, y: 241 };
   readonly entities: Entity[] = [];
   readonly background = { galaxy: 0, slowStars: 0, fastStars: 0 };
 
@@ -63,17 +67,19 @@ export class Game {
   private nextId = 1;
   private moveX = 0;
   private moveY = 0;
+  private joystickMovement?: Position;
+  private joystickFireTimer?: number;
   private width = 800;
   private height = 600;
   private portrait = false;
   private alienSpawnTimer?: number;
   private defeatTimer?: number;
 
-  start(): void {
+  start(mobile = false): void {
     if (this.phase !== 'intro') return;
 
     this.score = 0;
-    this.player.x = 30;
+    this.player.x = mobile ? MOBILE_PLAYER_START_X : PLAYER_START_X;
     this.player.y = Math.round((this.height - PLAYER_SIZE.height) / 2);
     this.phase = 'playing';
     this.entities.push(this.player);
@@ -113,22 +119,38 @@ export class Game {
     if (this.phase !== 'playing') return;
 
     switch (key) {
-      case 'ArrowLeft': this.moveX = -5; break;
-      case 'ArrowUp': this.moveY = -5; break;
-      case 'ArrowRight': this.moveX = 5; break;
-      case 'ArrowDown': this.moveY = 5; break;
-      case ' ': {
-        const { x, y } = this.player;
-        this.spawnMissile('rocket', x + 95, y + 5);
-        this.spawnMissile('rocket', x + 95, y + 85);
-        break;
-      }
+      case 'ArrowLeft': this.moveX = -PLAYER_SPEED; break;
+      case 'ArrowUp': this.moveY = -PLAYER_SPEED; break;
+      case 'ArrowRight': this.moveX = PLAYER_SPEED; break;
+      case 'ArrowDown': this.moveY = PLAYER_SPEED; break;
+      case ' ': this.fireRockets(); break;
     }
   }
 
   stopMoving(): void {
     this.moveX = 0;
     this.moveY = 0;
+  }
+
+  setJoystick(dx: number, dy: number): void {
+    if (this.phase !== 'playing') return;
+
+    const distance = Math.hypot(dx, dy);
+    this.joystickMovement = distance > 0 && Number.isFinite(distance)
+      ? { x: (dx / distance) * PLAYER_SPEED, y: (dy / distance) * PLAYER_SPEED }
+      : undefined;
+  }
+
+  startJoystickFire(): void {
+    if (this.phase !== 'playing' || this.joystickFireTimer !== undefined) return;
+
+    this.fireRockets();
+    this.joystickFireTimer = window.setInterval(() => this.fireRockets(), JOYSTICK_FIRE_INTERVAL);
+  }
+
+  stopJoystickFire(): void {
+    window.clearInterval(this.joystickFireTimer);
+    this.joystickFireTimer = undefined;
   }
 
   reportImpact(targetId: number, sources: string[]): void {
@@ -150,14 +172,18 @@ export class Game {
     this.defeatTimer = undefined;
     this.clearEntities();
     this.stopMoving();
+    this.joystickMovement = undefined;
+    this.stopJoystickFire();
     this.phase = 'intro';
   }
 
   private update(entity: Entity, playerBounds: PlayerBounds): void {
     switch (entity.kind) {
       case 'player': {
-        const worldMoveX = this.portrait ? -this.moveY : this.moveX;
-        const worldMoveY = this.portrait ? this.moveX : this.moveY;
+        const moveX = this.joystickMovement?.x ?? this.moveX;
+        const moveY = this.joystickMovement?.y ?? this.moveY;
+        const worldMoveX = this.portrait ? -moveY : moveX;
+        const worldMoveY = this.portrait ? moveX : moveY;
         entity.x = clamp(entity.x + worldMoveX, 30, this.width - 30 - playerBounds.width);
         entity.y = clamp(entity.y + worldMoveY, 10, this.height - 10 - playerBounds.height);
         break;
@@ -222,7 +248,7 @@ export class Game {
 
     if (entity.kind === 'player') {
       this.stopMoving();
-      entity.x = 30;
+      entity.x = PLAYER_START_X;
       entity.y = Math.round((this.height - playerBounds.height) / 2);
       this.remove(entity);
       this.defeat();
@@ -234,6 +260,8 @@ export class Game {
 
   private defeat(): void {
     this.phase = 'defeat';
+    this.joystickMovement = undefined;
+    this.stopJoystickFire();
     window.clearInterval(this.alienSpawnTimer);
     this.alienSpawnTimer = undefined;
     this.defeatTimer = window.setTimeout(() => {
@@ -257,6 +285,12 @@ export class Game {
       }, 200 + Math.round(Math.random() * 1000)),
     };
     this.entities.push(alien);
+  }
+
+  private fireRockets(): void {
+    const { x, y } = this.player;
+    this.spawnMissile('rocket', x + 95, y + 5);
+    this.spawnMissile('rocket', x + 95, y + 85);
   }
 
   private spawnMissile(kind: 'rocket' | 'torpedo', x: number, y: number): void {

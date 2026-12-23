@@ -2,7 +2,7 @@ import { AnimationContext, PixiContainer, PixiSprite, PixiTilingSprite, type Par
 import { PixiParticles } from '@mcastiello/pixi-reactive-particles';
 import { useCallback, useContext, useMemo, useState, type ContextType, type ReactNode, type RefObject } from 'react';
 import { explosion, rocketThruster, shipThruster } from './effects';
-import { hitBoxes, type CollidableEntity, type Entity, type Game, type PlayerBounds } from './game';
+import { hitBoxes, PLAYER_SIZE, type CollidableEntity, type Entity, type Game, type PlayerBounds } from './game';
 
 export type PlayerContainer = ContextType<typeof ParentContext>['parent'];
 
@@ -22,9 +22,8 @@ interface Viewport {
   portrait: boolean;
 }
 
-const shipSize = { width: 140, height: 118 };
 const hulls = {
-  player: { texture: 'spaceship', width: shipSize.width },
+  player: { texture: 'spaceship', width: PLAYER_SIZE.width },
   alien: { texture: 'enemy-ship', width: 140 },
   rocket: { texture: 'large-missile', width: hitBoxes.rocket.width },
   torpedo: { texture: 'enemy-missile', width: hitBoxes.torpedo.width },
@@ -53,14 +52,14 @@ function isParticleBatch(batch: PlayerContainer): batch is PlayerContainer & { p
 }
 
 export function playerBounds(ship: PlayerContainer | null): PlayerBounds {
-  if (!ship) return shipSize;
+  if (!ship) return PLAYER_SIZE;
 
   // PixiJS particle batches skip automatic bounds. The original ship's
   // movement limits include the exhaust, so measure it in ship coordinates.
   let left = 0;
-  let right = shipSize.width;
+  let right = PLAYER_SIZE.width;
   let top = 0;
-  let bottom = shipSize.height;
+  let bottom = PLAYER_SIZE.height;
 
   for (const child of ship.children) {
     for (const batch of child.children) {

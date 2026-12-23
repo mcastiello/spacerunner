@@ -1,8 +1,9 @@
 import { AnimationContext, PixiCanvas, RenderingContext } from '@mcastiello/pixi-reactive';
 import { useCallback, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Game } from './game';
+import { Game, PLAYER_SIZE, PLAYER_START_X } from './game';
 import { Intro } from './intro';
+import { MobileJoystick } from './mobile-joystick';
 import { playerBounds, Playfield, type PlayerContainer } from './playfield';
 import { ScoreHud, ScoreScreen } from './score-screen';
 import { ShipControls } from './ship-controls';
@@ -14,8 +15,17 @@ const assetNames = [
 
 const textures = Object.fromEntries(assetNames.map((name) => [name, `./assets/${name}.png`]));
 
+function hasMobileControls() {
+  const { maxTouchPoints, userAgent } = navigator;
+  return /android|iphone|ipad|ipod|mobile/i.test(userAgent)
+    || (maxTouchPoints > 0 && (
+      /macintosh/i.test(userAgent) || window.matchMedia('(pointer: coarse)').matches
+    ));
+}
+
 function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   const [game] = useState(() => new Game());
+  const [mobile] = useState(hasMobileControls);
   const animation = useAnimationClock();
   const { frameId } = animation;
   const { width, height } = useContext(RenderingContext);
@@ -31,11 +41,13 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   const { phase, score } = game;
   const playing = phase === 'playing';
   const inRound = playing || phase === 'defeat';
+  const joystickRadius = PLAYER_SIZE.width * scale / 2;
+  const joystickInset = PLAYER_START_X * scale + joystickRadius;
 
   const start = useCallback(() => {
-    game.start();
+    game.start(mobile);
     redraw();
-  }, [game]);
+  }, [game, mobile]);
 
   const back = useCallback(() => {
     game.backToIntro();
@@ -80,6 +92,15 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
         onStart={start}
       />
       {inRound && <ScoreHud width={width} height={height} score={score} />}
+      {playing && mobile && (
+        <MobileJoystick
+          key={portrait ? 'portrait' : 'landscape'}
+          game={game}
+          x={portrait ? width / 2 : joystickInset}
+          y={portrait ? height - joystickInset : height / 2}
+          radius={joystickRadius}
+        />
+      )}
       {phase === 'results' && <ScoreScreen width={width} height={height} score={score} onBack={back} />}
     </AnimationContext.Provider>
   );

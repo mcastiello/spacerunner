@@ -18,6 +18,8 @@ Click **Start** to begin the game.
 
 Control the ship with the arrows (*left*, *right*, *top* and *down*) and you can shoot the enemies pressing the *space bar*.
 
+On mobile, hold and drag the joystick to steer while firing. Release it to stop.
+
 The game scrolls horizontally in landscape and upward in portrait. Destroy an enemy torpedo to earn 1 point, or an alien ship to earn 10 points.
 
 When an alien ship or torpedo hits you, the game shows your final score. Select **Back** to return to the start screen.

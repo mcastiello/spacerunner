@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       '@mcastiello/pixi-reactive':
-        specifier: 2.0.1
-        version: 2.0.1(pixi.js@8.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 2.0.2
+        version: 2.0.2(pixi.js@8.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@mcastiello/pixi-reactive-particles':
         specifier: 0.2.1
-        version: 0.2.1(@mcastiello/pixi-reactive@2.0.1(pixi.js@8.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pixi.js@8.24.0)(react@19.3.1)
+        version: 0.2.1(@mcastiello/pixi-reactive@2.0.2(pixi.js@8.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pixi.js@8.24.0)(react@19.3.1)
       pixi.js:
         specifier: 8.24.0
         version: 8.24.0
@@ -288,8 +288,8 @@ packages:
       pixi.js: ^8.24.0
       react: ^19.3.1
 
-  '@mcastiello/pixi-reactive@2.0.1':
-    resolution: {integrity: sha512-3UAI18aps/wX/mqfEzoP1MWKYalYA0ItVggMBY8gcPGJjy8VZjPYCVfFCrCIzzvvE72/FWAbhCpVvnwwqkEmTA==}
+  '@mcastiello/pixi-reactive@2.0.2':
+    resolution: {integrity: sha512-XuleYbYgZhgICuhYRpEj6ROM3WiJtzh7KBzdhdsqB/DTnMsTQir/1SkKFINtCWv5KXmoqZs3frej5xqADct2SQ==}
     peerDependencies:
       pixi.js: ^8.24.0
       react: ^19.3.1
@@ -869,13 +869,13 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@mcastiello/pixi-reactive-particles@0.2.1(@mcastiello/pixi-reactive@2.0.1(pixi.js@8.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pixi.js@8.24.0)(react@19.3.1)':
+  '@mcastiello/pixi-reactive-particles@0.2.1(@mcastiello/pixi-reactive@2.0.2(pixi.js@8.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pixi.js@8.24.0)(react@19.3.1)':
     dependencies:
-      '@mcastiello/pixi-reactive': 2.0.1(pixi.js@8.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@mcastiello/pixi-reactive': 2.0.2(pixi.js@8.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       pixi.js: 8.24.0
       react: 19.3.1
 
-  '@mcastiello/pixi-reactive@2.0.1(pixi.js@8.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@mcastiello/pixi-reactive@2.0.2(pixi.js@8.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       pixi.js: 8.24.0
       react: 19.3.1

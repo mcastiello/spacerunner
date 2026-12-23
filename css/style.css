@@ -8,4 +8,5 @@ body {
     position: fixed;
     inset: 0;
     height: 100dvh;
+    touch-action: none;
 }

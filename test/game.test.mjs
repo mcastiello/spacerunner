@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Game } from '../src/game.ts';
+import { Game, PLAYER_SIZE, PLAYER_START_X } from '../src/game.ts';
 
-function createPlayfield(t, { width = 800, height = 600, portrait = false } = {}) {
+function createPlayfield(t, { width = 800, height = 600, portrait = false, mobile = false } = {}) {
   const intervals = new Map();
   const timeouts = new Map();
   let nextTimer = 1;
   const previousWindow = globalThis.window;
   globalThis.window = {
-    setInterval(callback) {
+    setInterval(callback, delay) {
       const id = nextTimer++;
-      intervals.set(id, callback);
+      intervals.set(id, { callback, delay });
       return id;
     },
     clearInterval(id) {
@@ -28,23 +28,23 @@ function createPlayfield(t, { width = 800, height = 600, portrait = false } = {}
 
   const game = new Game();
   game.resize(width, height, portrait);
-  game.start();
+  game.start(mobile);
   t.after(() => {
     game.dispose();
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;
   });
 
-  const spawnAlien = intervals.values().next().value;
+  const { callback: spawnAlien } = intervals.values().next().value;
   spawnAlien();
   spawnAlien();
   const [shooter, otherAlien] = game.entities.filter((entity) => entity.kind === 'alien');
-  intervals.get(shooter.shootTimer)();
+  intervals.get(shooter.shootTimer).callback();
   const torpedo = game.entities.find((entity) => entity.kind === 'torpedo');
   game.pressControl(' ');
   const rocket = game.entities.find((entity) => entity.kind === 'rocket');
 
-  return { game, shooter, otherAlien, torpedo, rocket, timeouts };
+  return { game, shooter, otherAlien, torpedo, rocket, intervals, timeouts };
 }
 
 function reportImpact(game, source, target) {
@@ -209,4 +209,84 @@ test('a viewport scale change drops pending reports even when logical dimensions
   assert.ok(game.entities.includes(shooter));
   assert.ok(game.entities.includes(rocket));
   assert.equal(game.score, 0);
+});
+
+test('mobile launch moves the ship ahead of the joystick and follows screen-relative angles', (t) => {
+  const { game } = createPlayfield(t, { width: 1000, height: 800, mobile: true });
+  const start = { ...game.player };
+  assert.ok(start.x >= PLAYER_START_X + PLAYER_SIZE.width);
+  assert.equal(start.y, (800 - PLAYER_SIZE.height) / 2);
+
+  game.setJoystick(6, 8);
+  game.pressControl('ArrowLeft');
+  game.stopMoving();
+  game.step();
+  assert.equal(game.player.x, start.x + 3);
+  assert.equal(game.player.y, start.y + 4);
+
+  game.resize(1000, 800, true);
+  game.step();
+  assert.equal(game.player.x, start.x - 1);
+  assert.equal(game.player.y, start.y + 7);
+
+  game.setJoystick(0, 0);
+  game.step();
+  assert.equal(game.player.x, start.x - 1);
+  assert.equal(game.player.y, start.y + 7);
+});
+
+test('joystick press fires immediately and repeats until release', (t) => {
+  const { game, intervals } = createPlayfield(t, { mobile: true });
+  const existingTimers = new Set(intervals.keys());
+  const rockets = () => game.entities.filter((entity) => entity.kind === 'rocket');
+  const originalCount = rockets().length;
+  const { x, y } = game.player;
+
+  game.startJoystickFire();
+  assert.deepEqual(rockets().slice(-2).map(({ x, y }) => [x, y]), [[x + 95, y + 5], [x + 95, y + 85]]);
+  assert.equal(rockets().length, originalCount + 2);
+
+  const [fireTimerId] = [...intervals.keys()].filter((id) => !existingTimers.has(id));
+  const timer = intervals.get(fireTimerId);
+  assert.equal(timer.delay, 240);
+
+  game.startJoystickFire();
+  assert.equal(rockets().length, originalCount + 2);
+  assert.equal(intervals.size, existingTimers.size + 1);
+
+  timer.callback();
+  assert.equal(rockets().length, originalCount + 4);
+
+  game.stopJoystickFire();
+  assert.deepEqual(new Set(intervals.keys()), existingTimers);
+});
+
+test('defeat and disposal clear joystick input', (t) => {
+  const { game, torpedo, intervals, timeouts } = createPlayfield(t, { mobile: true });
+  const existingTimers = new Set(intervals.keys());
+  game.startJoystickFire();
+  game.setJoystick(10, 0);
+
+  const [fireTimerId] = [...intervals.keys()].filter((id) => !existingTimers.has(id));
+  reportImpact(game, torpedo, game.player);
+  game.step();
+  assert.equal(game.phase, 'defeat');
+  assert.ok(!intervals.has(fireTimerId));
+
+  game.startJoystickFire();
+  assert.ok([...intervals.keys()].every((id) => existingTimers.has(id)));
+
+  const [resultsTimer] = timeouts.values();
+  resultsTimer.callback();
+  game.backToIntro();
+  game.start(true);
+  const position = { ...game.player };
+  game.step();
+  assert.deepEqual(game.player, position);
+
+  game.setJoystick(10, 0);
+  game.startJoystickFire();
+  game.dispose();
+  assert.equal(intervals.size, 0);
+  assert.equal(game.phase, 'intro');
 });
