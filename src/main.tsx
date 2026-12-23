@@ -41,8 +41,9 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   const { phase, score } = game;
   const playing = phase === 'playing';
   const inRound = playing || phase === 'defeat';
-  const joystickRadius = PLAYER_SIZE.width * scale / 2;
-  const joystickInset = PLAYER_START_X * scale + joystickRadius;
+  const shipHalfWidth = PLAYER_SIZE.width / 2;
+  const joystickRadius = shipHalfWidth * 1.25 * scale;
+  const joystickInset = (PLAYER_START_X + shipHalfWidth) * scale;
 
   const start = useCallback(() => {
     game.start(mobile);
