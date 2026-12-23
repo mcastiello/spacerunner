@@ -4,7 +4,7 @@ import type { Game } from './game';
 
 const gradientSize = 128;
 
-function createThumbGradient() {
+function createGradientTexture(innerRadius: number, innerOpacity: number, edgeOpacity: number) {
   const canvas = document.createElement('canvas');
   canvas.width = gradientSize;
   canvas.height = gradientSize;
@@ -12,9 +12,9 @@ function createThumbGradient() {
   if (!context) return;
 
   const center = gradientSize / 2;
-  const gradient = context.createRadialGradient(center, center, center * 0.6, center, center, center);
-  gradient.addColorStop(0, 'white');
-  gradient.addColorStop(1, 'rgba(255, 255, 255, 0.5)');
+  const gradient = context.createRadialGradient(center, center, center * innerRadius, center, center, center);
+  gradient.addColorStop(0, `rgba(255, 255, 255, ${innerOpacity})`);
+  gradient.addColorStop(1, `rgba(255, 255, 255, ${edgeOpacity})`);
   context.fillStyle = gradient;
   context.fillRect(0, 0, gradientSize, gradientSize);
   return canvas.toDataURL();
@@ -30,13 +30,15 @@ interface MobileJoystickProps {
 export function MobileJoystick({ x, y, radius, game }: MobileJoystickProps) {
   const pointer = useContext(PointerContext);
   const [pressed, setPressed] = useState(false);
-  const [thumbGradient] = useState(createThumbGradient);
+  const [baseGradient] = useState(() => createGradientTexture(0, 0.5, 1));
+  const [thumbGradient] = useState(() => createGradientTexture(0.6, 1, 0.5));
   const active = pressed && pointer.selected && pointer.over;
   const deltaX = active ? pointer.x - x : 0;
   const deltaY = active ? pointer.y - y : 0;
   const distance = Math.hypot(deltaX, deltaY);
   const thumbRadius = radius / 2;
-  const gradientScale = thumbRadius * 2 / gradientSize;
+  const baseGradientScale = radius * 2 / gradientSize;
+  const thumbGradientScale = thumbRadius * 2 / gradientSize;
   const maxOffset = radius - thumbRadius;
   const scale = distance > maxOffset ? maxOffset / distance : 1;
 
@@ -79,7 +81,15 @@ export function MobileJoystick({ x, y, radius, game }: MobileJoystickProps) {
         onPointerCancel={release}
       >
         <Circle x={0} y={0} radius={radius}>
-          <FillStyle color={0xffffff} alpha={0.25} />
+          <FillStyle color={0xffffff} alpha={0.15}>
+            <ShapeTexture
+              src={baseGradient}
+              x={-radius}
+              y={-radius}
+              scaleX={baseGradientScale}
+              scaleY={baseGradientScale}
+            />
+          </FillStyle>
         </Circle>
       </PixiGraphics>
       <PixiGraphics name="joystick-thumb" x={x + deltaX * scale} y={y + deltaY * scale} zIndex={1}>
@@ -89,8 +99,8 @@ export function MobileJoystick({ x, y, radius, game }: MobileJoystickProps) {
               src={thumbGradient}
               x={-thumbRadius}
               y={-thumbRadius}
-              scaleX={gradientScale}
-              scaleY={gradientScale}
+              scaleX={thumbGradientScale}
+              scaleY={thumbGradientScale}
             />
           </FillStyle>
         </Circle>

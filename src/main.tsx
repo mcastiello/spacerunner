@@ -1,6 +1,7 @@
 import { AnimationContext, PixiCanvas, RenderingContext } from '@mcastiello/pixi-reactive';
 import { useCallback, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { enterFullscreen, exitFullscreen } from './fullscreen';
 import { Game, MOBILE_JOYSTICK_INSET, MOBILE_JOYSTICK_RADIUS } from './game';
 import { Intro } from './intro';
 import { MobileJoystick } from './mobile-joystick';
@@ -45,6 +46,14 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   const joystickInset = MOBILE_JOYSTICK_INSET * scale;
 
   const start = useCallback(() => {
+    if (game.phase !== 'intro') return;
+
+    if (mobile && root) {
+      // The fullscreen request needs the user activation from the Start tap.
+      void enterFullscreen(root).then(() => {
+        if (game.phase === 'results' || game.phase === 'intro') return exitFullscreen(root);
+      });
+    }
     game.start(mobile);
     redraw();
   }, [game, mobile]);
@@ -55,6 +64,10 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   }, [game]);
 
   useEffect(() => () => game.dispose(), [game]);
+
+  useEffect(() => {
+    if (mobile && phase === 'results' && root) void exitFullscreen(root);
+  }, [mobile, phase]);
 
   useLayoutEffect(() => {
     if (fieldWidth && fieldHeight) {
