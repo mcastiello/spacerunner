@@ -104,7 +104,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
           radius={joystickRadius}
         />
       )}
-      {phase === 'results' && <ScoreScreen width={width} height={height} score={score} onBack={back} />}
+      {phase === 'results' && <ScoreScreen width={width} height={height} score={score} onBack={back} onExit={exitGame} />}
     </AnimationContext.Provider>
   );
 }

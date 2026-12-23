@@ -86,11 +86,14 @@ export function ScoreHud({ width, height, score, lives }: ScoreHudProps & { live
 
 interface ScoreScreenProps extends ScoreHudProps {
   onBack: () => void;
+  onExit: () => void;
 }
 
-export function ScoreScreen({ width, height, score, onBack }: ScoreScreenProps) {
+export function ScoreScreen({ width, height, score, onBack, onExit }: ScoreScreenProps) {
   const scale = menuScale(width, height);
   const centerX = width / 2;
+  const buttonOffset = 112 * scale;
+  const buttonY = height - 65 * scale;
 
   return (
     <PixiContainer sortableChildren zIndex={3} name="score-screen">
@@ -107,7 +110,8 @@ export function ScoreScreen({ width, height, score, onBack }: ScoreScreenProps) 
           {formatScore(score)}
         </PixiText>
       </PixiContainer>
-      <MenuButton label="Back" x={centerX} y={height - 65 * scale} scale={scale} zIndex={2} onClick={onBack} />
+      <MenuButton label="Back" x={centerX - buttonOffset} y={buttonY} scale={scale} zIndex={2} onClick={onBack} />
+      <MenuButton label="Exit" x={centerX + buttonOffset} y={buttonY} scale={scale} zIndex={2} onClick={onExit} />
     </PixiContainer>
   );
 }
