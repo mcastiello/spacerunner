@@ -6,24 +6,27 @@ import {
   PixiText,
   Rectangle,
   TextAlign,
+  TextureContext,
   type ParentContext,
   type TextStyle,
 } from '@mcastiello/pixi-reactive';
-import { useState, type ContextType } from 'react';
+import { useContext, useRef, useState, type ContextType } from 'react';
 import { PLAYER_SIZE } from './game';
 import { gameFont, MenuButton, menuScale } from './intro';
 
-const scoreFont: TextStyle = {
+const scoreFont = {
   ...gameFont,
   fill: '#ffff00',
   stroke: 'black',
   strokeThickness: 3,
-};
+} satisfies TextStyle;
 
 const hudFontSize = 24;
 const hudStyle: TextStyle = { ...scoreFont, fontSize: hudFontSize, align: TextAlign.Right };
 const resultLabelStyle: TextStyle = { ...scoreFont, fontSize: 52, align: TextAlign.Center };
 const resultScoreStyle: TextStyle = { ...scoreFont, fontSize: 76, align: TextAlign.Center };
+const shareNoticeStyle: TextStyle = { ...scoreFont, fontSize: 18, align: TextAlign.Center };
+const gameUrl = 'https://mcastiello.github.io/spacerunner/';
 
 interface ScoreHudProps {
   width: number;
@@ -84,16 +87,125 @@ export function ScoreHud({ width, height, score, lives }: ScoreHudProps & { live
   );
 }
 
+type GameTexture = ContextType<typeof TextureContext>['textures'][string];
+
+function imageResource(texture?: GameTexture) {
+  const image = texture && !Array.isArray(texture) ? texture.source.resource : undefined;
+  if (image instanceof HTMLImageElement || (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap)) {
+    return image;
+  }
+}
+
+function createScoreCard(score: number, title: CanvasImageSource, galaxy: HTMLImageElement | ImageBitmap): File {
+  const size = 1080;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Unable to draw the score card.');
+
+  const crop = Math.min(galaxy.width, galaxy.height);
+  context.drawImage(galaxy, (galaxy.width - crop) / 2, (galaxy.height - crop) / 2, crop, crop, 0, 0, size, size);
+  context.fillStyle = 'rgba(0, 0, 0, 0.3)';
+  context.fillRect(0, 0, size, size);
+
+  const titleWidth = 880;
+  const titleHeight = titleWidth * 146 / 400;
+  const titleY = 285;
+  const scoreY = titleY + titleHeight + 72;
+  context.drawImage(title, (size - titleWidth) / 2, titleY, titleWidth, titleHeight);
+  context.font = `${scoreFont.fontWeight.toLowerCase()} 72px ${scoreFont.fontFamily}`;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.strokeStyle = scoreFont.stroke;
+  context.lineWidth = scoreFont.strokeThickness * 2;
+  context.fillStyle = scoreFont.fill;
+  context.strokeText(`Score: ${score}`, size / 2, scoreY, titleWidth);
+  context.fillText(`Score: ${score}`, size / 2, scoreY, titleWidth);
+
+  // Encode synchronously so native sharing can use the current tap's activation.
+  const encoded = canvas.toDataURL('image/png').split(',')[1];
+  if (!encoded) throw new Error('Unable to encode the score card.');
+  const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+  return new File([bytes], `space-runner-score-${score}.png`, { type: 'image/png' });
+}
+
+interface ShareButtonProps {
+  score: number;
+  x: number;
+  y: number;
+  scale: number;
+}
+
+function ShareButton({ score, x, y, scale }: ShareButtonProps) {
+  const { textures } = useContext(TextureContext);
+  const [notice, setNotice] = useState('');
+  const sharing = useRef(false);
+
+  async function shareScore() {
+    if (sharing.current) return;
+    setNotice('');
+    const unsupported = 'Image sharing is unavailable in this browser.';
+    if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+      setNotice(unsupported);
+      return;
+    }
+
+    try {
+      const title = imageResource(textures.title);
+      const galaxy = imageResource(textures.galaxy);
+      if (!title || !galaxy) throw new Error('Score card artwork is unavailable.');
+
+      const files = [createScoreCard(score, title, galaxy)];
+      if (!navigator.canShare({ files })) {
+        setNotice(unsupported);
+        return;
+      }
+
+      sharing.current = true;
+      await navigator.share({ files, text: `My score was ${score}! What about you? ${gameUrl}` });
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        setNotice('Could not share your score. Try again.');
+      }
+    } finally {
+      sharing.current = false;
+    }
+  }
+
+  return (
+    <>
+      {notice && (
+        <PixiText
+          x={x}
+          y={y - 58 * scale}
+          scaleX={scale}
+          scaleY={scale}
+          anchorX={0.5}
+          anchorY={1}
+          style={shareNoticeStyle}
+          zIndex={2}
+        >
+          {notice}
+        </PixiText>
+      )}
+      <MenuButton label="Share" x={x} y={y} scale={scale} zIndex={2} onClick={shareScore} />
+    </>
+  );
+}
+
 interface ScoreScreenProps extends ScoreHudProps {
+  mobile: boolean;
   onBack: () => void;
   onExit: () => void;
 }
 
-export function ScoreScreen({ width, height, score, onBack, onExit }: ScoreScreenProps) {
+export function ScoreScreen({ width, height, score, mobile, onBack, onExit }: ScoreScreenProps) {
   const scale = menuScale(width, height);
   const centerX = width / 2;
   const buttonOffset = 112 * scale;
   const buttonY = height - 65 * scale;
+  const scoreY = height / 2 - (mobile ? 40 * scale : 0);
 
   return (
     <PixiContainer sortableChildren zIndex={3} name="score-screen">
@@ -102,7 +214,7 @@ export function ScoreScreen({ width, height, score, onBack, onExit }: ScoreScree
           <FillStyle color={0} />
         </Rectangle>
       </PixiGraphics>
-      <PixiContainer x={centerX} y={height / 2} scaleX={scale} scaleY={scale} zIndex={1}>
+      <PixiContainer x={centerX} y={scoreY} scaleX={scale} scaleY={scale} zIndex={1}>
         <PixiText y={-40} anchorX={0.5} anchorY={0.5} style={resultLabelStyle}>
           Your score is:
         </PixiText>
@@ -110,6 +222,7 @@ export function ScoreScreen({ width, height, score, onBack, onExit }: ScoreScree
           {formatScore(score)}
         </PixiText>
       </PixiContainer>
+      {mobile && <ShareButton score={score} x={centerX} y={buttonY - 112 * scale} scale={scale} />}
       <MenuButton label="Back" x={centerX - buttonOffset} y={buttonY} scale={scale} zIndex={2} onClick={onBack} />
       <MenuButton label="Exit" x={centerX + buttonOffset} y={buttonY} scale={scale} zIndex={2} onClick={onExit} />
     </PixiContainer>
