@@ -1,9 +1,19 @@
-import { AnimationContext, PixiContainer, PixiDisplayObject, PixiSprite, PixiTilingSprite } from '@mcastiello/pixi-reactive';
+import { AnimationContext, PixiContainer, PixiSprite, PixiTilingSprite, type ParentContext } from '@mcastiello/pixi-reactive';
 import { PixiParticles } from '@mcastiello/pixi-reactive-particles';
-import { Container, ParticleContainer } from 'pixi.js';
-import { useCallback, useContext, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useState, type ContextType, type ReactNode, type RefObject } from 'react';
 import { explosion, rocketThruster, shipThruster } from './effects';
 import { hitBoxes, type CollidableEntity, type Entity, type Game, type PlayerBounds } from './game';
+
+export type PlayerContainer = ContextType<typeof ParentContext>['parent'];
+
+interface ExhaustParticle {
+  x: number;
+  y: number;
+  scaleX: number;
+  scaleY: number;
+  rotation: number;
+  texture: { orig: PlayerBounds };
+}
 
 const hullTextures = {
   player: 'spaceship',
@@ -32,7 +42,13 @@ export function ParticleAnimation({ active, children }: { active: boolean; child
   );
 }
 
-export function playerBounds(ship: Container): PlayerBounds {
+function isParticleBatch(batch: PlayerContainer): batch is PlayerContainer & { particleChildren: ExhaustParticle[] } {
+  return 'particleChildren' in batch && Array.isArray(batch.particleChildren);
+}
+
+export function playerBounds(ship: PlayerContainer | null): PlayerBounds {
+  if (!ship) return shipSize;
+
   // PixiJS particle batches skip automatic bounds. The original ship's
   // movement limits include the exhaust, so measure it in ship coordinates.
   let left = 0;
@@ -42,7 +58,7 @@ export function playerBounds(ship: Container): PlayerBounds {
 
   for (const child of ship.children) {
     for (const batch of child.children) {
-      if (!(batch instanceof ParticleContainer)) continue;
+      if (!isParticleBatch(batch)) continue;
 
       for (const particle of batch.particleChildren) {
         const halfWidth = particle.texture.orig.width * particle.scaleX / 2;
@@ -63,7 +79,7 @@ export function playerBounds(ship: Container): PlayerBounds {
   return { width: right - left, height: bottom - top };
 }
 
-export function Playfield({ game, ship }: { game: Game; ship: Container }) {
+export function Playfield({ game, ship }: { game: Game; ship: RefObject<PlayerContainer | null> }) {
   const { phase, player, entities, background } = game;
   const playing = phase === 'playing';
   return (
@@ -71,12 +87,19 @@ export function Playfield({ game, ship }: { game: Game; ship: Container }) {
       <PixiTilingSprite texture="galaxy" width={800} height={600} tileX={background.galaxy} zIndex={0} />
       <PixiTilingSprite texture="slow-stars" width={800} height={600} tileX={background.slowStars} zIndex={1} />
       <PixiTilingSprite texture="fast-stars" width={800} height={600} tileX={background.fastStars} alpha={0.7} zIndex={2} />
-      <PixiDisplayObject item={ship} name="player" x={player.x} y={player.y} visible={playing} zIndex={3} destroyOnUnmount>
+      <PixiContainer name="player" x={player.x} y={player.y} visible={playing} sortableChildren zIndex={3}>
         <ParticleAnimation active={playing}>
-          <PixiParticles textures="particle fire" config={shipThruster} emit={playing} zIndex={0} />
+          <PixiParticles
+            textures="particle fire"
+            config={shipThruster}
+            emit={playing}
+            onAdded={(parent: PlayerContainer) => { ship.current = parent; }}
+            onRemoved={() => { ship.current = null; }}
+            zIndex={0}
+          />
         </ParticleAnimation>
         {playing && <Hull game={game} entity={player} />}
-      </PixiDisplayObject>
+      </PixiContainer>
       {entities.map((entity) => entity.kind !== 'player' && <Actor key={entity.id} entity={entity} game={game} />)}
     </PixiContainer>
   );

@@ -1,17 +1,19 @@
 import {
   AnimationContext,
   CursorType,
+  FillStyle,
   FontWeight,
   PixiContainer,
+  PixiGraphics,
   PixiSprite,
   PixiText,
   PixiTilingSprite,
+  Rectangle,
   TextAlign,
   TextureContext,
   type TextStyle,
 } from '@mcastiello/pixi-reactive';
 import { PixiParticles } from '@mcastiello/pixi-reactive-particles';
-import { Texture } from 'pixi.js';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { hyperspace } from './effects';
 import { ParticleAnimation } from './playfield';
@@ -38,7 +40,10 @@ interface IntroProps {
 export function Intro({ active, ready, progress, onStart }: IntroProps) {
   const { textures } = useContext(TextureContext);
   const { frameId, elapsed } = useContext(AnimationContext);
-  const hasSplash = ['title', 'progress', 'bar'].every((name) => textures[name] instanceof Texture);
+  const hasSplash = ['title', 'progress', 'bar'].every((name) => {
+    const texture = textures[name];
+    return texture && !Array.isArray(texture);
+  });
   const lastFrame = useRef(0);
   const [animation, setAnimation] = useState({
     loadingTime: 0,
@@ -106,7 +111,11 @@ export function Intro({ active, ready, progress, onStart }: IntroProps) {
           ))}
         </PixiContainer>
       )}
-      <PixiSprite texture={Texture.WHITE} tint={0} alpha={splashAlpha} width={800} height={600} zIndex={1} />
+      <PixiGraphics alpha={splashAlpha} zIndex={1}>
+        <Rectangle x={0} y={0} width={800} height={600}>
+          <FillStyle color={0} />
+        </Rectangle>
+      </PixiGraphics>
       <PixiSprite texture="title" x={200} y={titleY} zIndex={2} />
       {splashAlpha > 0 && (
         <PixiContainer alpha={splashAlpha} x={200} y={400} zIndex={3}>
