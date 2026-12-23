@@ -27,36 +27,19 @@ interface Alien extends EntityPosition {
   shootTimer: number;
 }
 
-export type Entity = Player | Alien | Rocket | Torpedo | Explosion;
+export type CollidableEntity = Player | Alien | Rocket | Torpedo;
+export type Entity = CollidableEntity | Explosion;
 
-type HitBox = Position & PlayerBounds;
+type Control = 'ArrowLeft' | 'ArrowUp' | 'ArrowRight' | 'ArrowDown' | ' ';
 
 const PLAYER_SIZE = { width: 140, height: 118 };
 const ALIEN_HEIGHT = 115;
-const HIT_BOXES = {
+export const hitBoxes = {
   player: { x: 35, y: 30, width: 50, height: 59 },
   alien: { x: 35, y: 29, width: 70, height: 58 },
   rocket: { x: 0, y: 0, width: 46, height: 30 },
   torpedo: { x: 0, y: 0, width: 42, height: 24 },
 };
-
-function hitBox(entity: Entity): HitBox | undefined {
-  if (entity.kind === 'explosion') return;
-
-  const box = HIT_BOXES[entity.kind];
-  return { ...box, x: box.x + entity.x, y: box.y + entity.y };
-}
-
-function contains(box: HitBox, x: number, y: number): boolean {
-  return x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
-}
-
-function hits(source: HitBox, target: HitBox): boolean {
-  return contains(target, source.x, source.y)
-    || contains(target, source.x, source.y + source.height)
-    || contains(target, source.x + source.width, source.y + source.height)
-    || contains(target, source.x + source.width, source.y);
-}
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(Math.max(minimum, value), maximum);
@@ -68,6 +51,7 @@ export class Game {
   readonly entities: Entity[] = [];
   readonly background = { galaxy: 0, slowStars: 0, fastStars: 0 };
 
+  private readonly impactTargets = new Map<number, Set<number>>();
   private nextId = 1;
   private moveX = 0;
   private moveY = 0;
@@ -92,20 +76,23 @@ export class Game {
     // Impacts can remove the current entity or append an explosion during this pass.
     for (const entity of this.entities) {
       this.update(entity, playerBounds);
-      this.checkHits(entity, playerBounds);
+      this.resolveImpact(entity, playerBounds);
+    }
+    // Removing an entity during a pass can defer the next source until the following frame.
+    for (const sourceId of this.impactTargets.keys()) {
+      if (!this.entities.some((entity) => entity.id === sourceId)) this.impactTargets.delete(sourceId);
     }
   }
 
-  keyDown(event: KeyboardEvent): void {
-    if (this.phase !== 'playing' || event.repeat) return;
+  pressControl(key: Control): void {
+    if (this.phase !== 'playing') return;
 
-    switch (event.key || event.code) {
+    switch (key) {
       case 'ArrowLeft': this.moveX = -5; break;
       case 'ArrowUp': this.moveY = -5; break;
       case 'ArrowRight': this.moveX = 5; break;
       case 'ArrowDown': this.moveY = 5; break;
-      case ' ':
-      case 'Space': {
+      case ' ': {
         const { x, y } = this.player;
         this.spawnMissile('rocket', x + 95, y + 5);
         this.spawnMissile('rocket', x + 95, y + 85);
@@ -114,14 +101,20 @@ export class Game {
     }
   }
 
-  keyUp(event: KeyboardEvent): void {
-    switch (event.key || event.code) {
-      case 'ArrowLeft':
-      case 'ArrowUp':
-      case 'ArrowRight':
-      case 'ArrowDown':
-        this.stopPlayer();
-        break;
+  stopMoving(): void {
+    this.moveX = 0;
+    this.moveY = 0;
+  }
+
+  reportImpact(targetId: number, sources: string[]): void {
+    if (this.phase === 'intro') return;
+
+    // The target's ImpactContext callback reports the IDs of sources that hit it.
+    for (const source of sources) {
+      const sourceId = Number(source);
+      const targets = this.impactTargets.get(sourceId) ?? new Set<number>();
+      targets.add(targetId);
+      this.impactTargets.set(sourceId, targets);
     }
   }
 
@@ -131,7 +124,7 @@ export class Game {
     this.alienSpawnTimer = undefined;
     this.returnToIntroTimer = undefined;
     this.clearEntities();
-    this.stopPlayer();
+    this.stopMoving();
     this.phase = 'intro';
   }
 
@@ -167,34 +160,32 @@ export class Game {
     if (alien.x < -150) this.remove(alien);
   }
 
-  private checkHits(source: Entity, playerBounds: PlayerBounds): void {
-    const sourceBox = hitBox(source);
-    if (!sourceBox) return;
+  private resolveImpact(source: Entity, playerBounds: PlayerBounds): void {
+    const targets = this.impactTargets.get(source.id);
+    if (!targets || source.kind === 'explosion') return;
+    this.impactTargets.delete(source.id);
 
-    for (const target of this.entities) {
-      if (target === source) continue;
+    // Preserve stage order when more than one target reports the same source.
+    const target = this.entities.find((entity) => targets.has(entity.id));
+    if (!target || target.kind === 'explosion') return;
 
-      const targetBox = hitBox(target);
-      if (targetBox && hits(sourceBox, targetBox)) {
-        this.impact(target, targetBox, playerBounds);
-        this.impact(source, sourceBox, playerBounds);
-        break;
-      }
-    }
+    this.impact(target, playerBounds);
+    this.impact(source, playerBounds);
   }
 
-  private impact(entity: Entity, box: HitBox, playerBounds: PlayerBounds): void {
+  private impact(entity: CollidableEntity, playerBounds: PlayerBounds): void {
     if (entity.kind === 'player' || entity.kind === 'alien') {
+      const box = hitBoxes[entity.kind];
       this.entities.push({
         kind: 'explosion',
         id: this.nextId++,
-        x: box.x + box.width / 2,
-        y: box.y + box.height / 2,
+        x: entity.x + box.x + box.width / 2,
+        y: entity.y + box.y + box.height / 2,
       });
     }
 
     if (entity.kind === 'player') {
-      this.stopPlayer();
+      this.stopMoving();
       entity.x = 30;
       entity.y = Math.round(300 - playerBounds.height / 2);
       this.remove(entity);
@@ -236,11 +227,6 @@ export class Game {
     this.entities.push({ kind, id: this.nextId++, x, y });
   }
 
-  private stopPlayer(): void {
-    this.moveX = 0;
-    this.moveY = 0;
-  }
-
   private remove(entity: Entity): void {
     const index = this.entities.indexOf(entity);
     if (index < 0) return;
@@ -254,5 +240,6 @@ export class Game {
       if (entity.kind === 'alien') window.clearInterval(entity.shootTimer);
     }
     this.entities.length = 0;
+    this.impactTargets.clear();
   }
 }

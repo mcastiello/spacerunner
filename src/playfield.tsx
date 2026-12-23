@@ -1,9 +1,16 @@
 import { AnimationContext, PixiContainer, PixiDisplayObject, PixiSprite, PixiTilingSprite } from '@mcastiello/pixi-reactive';
 import { PixiParticles } from '@mcastiello/pixi-reactive-particles';
 import { Container, ParticleContainer } from 'pixi.js';
-import { useContext, type ReactNode } from 'react';
+import { useCallback, useContext, type ReactNode } from 'react';
 import { explosion, rocketThruster, shipThruster } from './effects';
-import type { Entity, Game, PlayerBounds } from './game';
+import { hitBoxes, type CollidableEntity, type Entity, type Game, type PlayerBounds } from './game';
+
+const hullTextures = {
+  player: 'spaceship',
+  alien: 'enemy-ship',
+  rocket: 'large-missile',
+  torpedo: 'enemy-missile',
+};
 
 const shipSize = { width: 140, height: 118 };
 const pausedAnimation = {
@@ -68,26 +75,36 @@ export function Playfield({ game, ship }: { game: Game; ship: Container }) {
         <ParticleAnimation active={playing}>
           <PixiParticles textures="particle fire" config={shipThruster} emit={playing} zIndex={0} />
         </ParticleAnimation>
-        <PixiSprite texture="spaceship" zIndex={1} />
+        <Hull game={game} entity={player} active={playing} />
       </PixiDisplayObject>
-      {entities.map((entity) => entity.kind !== 'player' && <Actor key={entity.id} entity={entity} />)}
+      {entities.map((entity) => entity.kind !== 'player' && <Actor key={entity.id} entity={entity} game={game} />)}
     </PixiContainer>
   );
 }
 
-function Actor({ entity }: { entity: Exclude<Entity, { kind: 'player' }> }) {
+function Actor({ entity, game }: { entity: Exclude<Entity, { kind: 'player' }>; game: Game }) {
   const { kind, id, x, y } = entity;
   return (
     <PixiContainer x={x} y={y} name={kind} zIndex={id + 3}>
-      {kind === 'alien' && <PixiSprite texture="enemy-ship" />}
-      {kind === 'torpedo' && <PixiSprite texture="enemy-missile" />}
-      {kind === 'rocket' && (
-        <>
-          <PixiParticles textures="particle" config={rocketThruster} zIndex={0} />
-          <PixiSprite texture="large-missile" zIndex={1} />
-        </>
-      )}
+      {kind === 'rocket' && <PixiParticles textures="particle" config={rocketThruster} zIndex={0} />}
+      {kind !== 'explosion' && <Hull game={game} entity={entity} />}
       {kind === 'explosion' && <PixiParticles textures="particle" config={explosion} />}
     </PixiContainer>
+  );
+}
+
+function Hull({ game, entity, active = true }: { game: Game; entity: CollidableEntity; active?: boolean }) {
+  const { id, kind } = entity;
+  const reportImpact = useCallback((sources: string[]) => game.reportImpact(id, sources), [game, id]);
+
+  return (
+    <PixiSprite
+      texture={hullTextures[kind]}
+      zIndex={1}
+      impactArea={hitBoxes[kind]}
+      impactClassName={String(id)}
+      detectImpacts={active}
+      onImpact={reportImpact}
+    />
   );
 }

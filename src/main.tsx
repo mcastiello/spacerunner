@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useReducer, useRef, useState } from
 import { createRoot } from 'react-dom/client';
 import { Game } from './game';
 import { Intro } from './intro';
+import { ShipControls } from './ShipControls';
 import { playerBounds, Playfield } from './playfield';
 
 const assetNames = [
@@ -26,17 +27,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
     redraw();
   }, [game]);
 
-  useEffect(() => {
-    const keyDown = (event: KeyboardEvent) => game.keyDown(event);
-    const keyUp = (event: KeyboardEvent) => game.keyUp(event);
-    window.addEventListener('keydown', keyDown);
-    window.addEventListener('keyup', keyUp);
-    return () => {
-      window.removeEventListener('keydown', keyDown);
-      window.removeEventListener('keyup', keyUp);
-      game.dispose();
-    };
-  }, [game]);
+  useEffect(() => () => game.dispose(), [game]);
 
   useEffect(() => {
     if (frameId === lastFrame.current) return;
@@ -49,6 +40,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   return (
     <>
       {ready && <Playfield game={game} ship={ship} />}
+      {game.phase === 'playing' && <ShipControls game={game} />}
       <Intro active={intro} ready={ready} progress={progress} onStart={start} />
     </>
   );
