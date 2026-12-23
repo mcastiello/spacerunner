@@ -38,6 +38,10 @@ export const MOBILE_JOYSTICK_RADIUS = PLAYER_SIZE.width;
 export const MOBILE_JOYSTICK_INSET = MOBILE_JOYSTICK_RADIUS + 10;
 const MOBILE_PLAYER_START_X = MOBILE_JOYSTICK_INSET + MOBILE_JOYSTICK_RADIUS + 20;
 const PLAYER_SPEED = 5;
+const STARTING_LIVES = 3;
+const RESPAWN_ENTRY_DURATION = 600;
+const RESPAWN_INVULNERABILITY_DURATION = 5000;
+const RESPAWN_BLINK_INTERVAL = 200;
 const JOYSTICK_FIRE_INTERVAL = 240;
 const ALIEN_HEIGHT = 115;
 const MAX_ALIEN_SHIPS = 5;
@@ -65,7 +69,8 @@ function clamp(value: number, minimum: number, maximum: number): number {
 export class Game {
   phase: Phase = 'intro';
   score = 0;
-  readonly player: Player = { kind: 'player', id: 0, x: PLAYER_START_X, y: 241 };
+  lives = STARTING_LIVES;
+  player: Player = { kind: 'player', id: 0, x: PLAYER_START_X, y: 241 };
   readonly entities: Entity[] = [];
   readonly background = { galaxy: 0, slowStars: 0, fastStars: 0 };
 
@@ -78,17 +83,31 @@ export class Game {
   private width = 800;
   private height = 600;
   private portrait = false;
+  private playerStartX = PLAYER_START_X;
+  private respawn?: { startedAt: number; elapsed: number };
   private alienSpawnTimer?: number;
   private defeatTimer?: number;
+
+  get playerAlpha(): number {
+    return this.respawn && Math.floor(this.respawn.elapsed / RESPAWN_BLINK_INTERVAL) % 2 === 1 ? 0.5 : 1;
+  }
+
+  get playerInvulnerable(): boolean {
+    return this.respawn !== undefined;
+  }
+
+  private get playerEntering(): boolean {
+    return this.respawn !== undefined && this.respawn.elapsed < RESPAWN_ENTRY_DURATION;
+  }
 
   start(mobile = false): void {
     if (this.phase !== 'intro') return;
 
     this.score = 0;
-    this.player.x = mobile ? MOBILE_PLAYER_START_X : PLAYER_START_X;
-    this.player.y = Math.round((this.height - PLAYER_SIZE.height) / 2);
+    this.lives = STARTING_LIVES;
+    this.playerStartX = mobile ? MOBILE_PLAYER_START_X : PLAYER_START_X;
     this.phase = 'playing';
-    this.entities.push(this.player);
+    this.placePlayer(this.playerStartX);
     this.scheduleAlienSpawn();
   }
 
@@ -103,9 +122,10 @@ export class Game {
     if (this.phase === 'results') this.phase = 'intro';
   }
 
-  step(playerBounds: PlayerBounds = PLAYER_SIZE): void {
+  step(playerBounds: PlayerBounds = PLAYER_SIZE, now = performance.now()): void {
     if (this.phase === 'intro' || this.phase === 'results') return;
 
+    this.advanceRespawn(now);
     this.background.galaxy -= 0.05;
     this.background.slowStars -= 1;
     this.background.fastStars -= 15;
@@ -113,7 +133,7 @@ export class Game {
     // Impacts can remove the current entity or append an explosion during this pass.
     for (const entity of this.entities) {
       this.update(entity, playerBounds);
-      this.resolveImpact(entity, playerBounds);
+      this.resolveImpact(entity, now);
     }
     // Removing an entity during a pass can defer the next source until the following frame.
     for (const sourceId of this.impactTargets.keys()) {
@@ -176,6 +196,7 @@ export class Game {
     window.clearTimeout(this.defeatTimer);
     this.alienSpawnTimer = undefined;
     this.defeatTimer = undefined;
+    this.respawn = undefined;
     this.clearEntities();
     this.stopMoving();
     this.joystickMovement = undefined;
@@ -186,6 +207,8 @@ export class Game {
   private update(entity: Entity, playerBounds: PlayerBounds): void {
     switch (entity.kind) {
       case 'player': {
+        if (this.playerEntering) break;
+
         const moveX = this.joystickMovement?.x ?? this.moveX;
         const moveY = this.joystickMovement?.y ?? this.moveY;
         const worldMoveX = this.portrait ? -moveY : moveX;
@@ -220,14 +243,18 @@ export class Game {
     if (alien.x < -150) this.remove(alien);
   }
 
-  private resolveImpact(source: Entity, playerBounds: PlayerBounds): void {
+  private resolveImpact(source: Entity, now: number): void {
     const targets = this.impactTargets.get(source.id);
     if (!targets || source.kind === 'explosion') return;
     this.impactTargets.delete(source.id);
+    if (this.playerInvulnerable && source.kind === 'player') return;
 
     // Preserve stage order when more than one target reports the same source.
     const target = this.entities.find((entity): entity is CollidableEntity =>
-      entity.kind !== 'explosion' && targets.has(entity.id) && entity.kind !== friendlyMissilePairs[source.kind],
+      entity.kind !== 'explosion'
+        && targets.has(entity.id)
+        && entity.kind !== friendlyMissilePairs[source.kind]
+        && !(this.playerInvulnerable && entity.kind === 'player'),
     );
     if (!target) return;
 
@@ -237,11 +264,11 @@ export class Game {
       if (destroyed.kind === 'alien') this.score += 10;
     }
 
-    this.impact(target, playerBounds);
-    this.impact(source, playerBounds);
+    this.impact(target, now);
+    this.impact(source, now);
   }
 
-  private impact(entity: CollidableEntity, playerBounds: PlayerBounds): void {
+  private impact(entity: CollidableEntity, now: number): void {
     if (entity.kind === 'player' || entity.kind === 'alien') {
       const box = hitBoxes[entity.kind];
       this.entities.push({
@@ -252,20 +279,44 @@ export class Game {
       });
     }
 
-    if (entity.kind === 'player') {
-      this.stopMoving();
-      entity.x = PLAYER_START_X;
-      entity.y = Math.round((this.height - playerBounds.height) / 2);
-      this.remove(entity);
+    this.remove(entity);
+    if (entity.kind !== 'player') return;
+
+    this.lives--;
+    if (this.lives === 0) {
       this.defeat();
-      return;
+    } else {
+      this.respawn = { startedAt: now, elapsed: 0 };
+      this.placePlayer(-PLAYER_SIZE.width);
+    }
+  }
+
+  private placePlayer(x: number): void {
+    this.player = { kind: 'player', id: this.nextId++, x, y: this.playerCenterY() };
+    this.entities.push(this.player);
+  }
+
+  private playerCenterY(): number {
+    return Math.round((this.height - PLAYER_SIZE.height) / 2);
+  }
+
+  private advanceRespawn(now: number): void {
+    if (!this.respawn) return;
+
+    const elapsed = now - this.respawn.startedAt;
+    if (this.playerEntering) {
+      const progress = Math.min(elapsed / RESPAWN_ENTRY_DURATION, 1);
+      this.player.x = -PLAYER_SIZE.width + (this.playerStartX + PLAYER_SIZE.width) * progress;
+      this.player.y = this.playerCenterY();
     }
 
-    this.remove(entity);
+    this.respawn.elapsed = elapsed;
+    if (elapsed >= RESPAWN_INVULNERABILITY_DURATION) this.respawn = undefined;
   }
 
   private defeat(): void {
     this.phase = 'defeat';
+    this.stopMoving();
     this.joystickMovement = undefined;
     this.stopJoystickFire();
     window.clearTimeout(this.alienSpawnTimer);
@@ -305,6 +356,8 @@ export class Game {
   }
 
   private fireRockets(): void {
+    if (this.phase !== 'playing' || this.playerEntering) return;
+
     const { x, y } = this.player;
     this.spawnMissile('rocket', x + 95, y + 5);
     this.spawnMissile('rocket', x + 95, y + 85);

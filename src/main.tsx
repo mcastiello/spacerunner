@@ -38,7 +38,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   const ship = useRef<PlayerContainer | null>(null);
   const [, redraw] = useReducer((previous: number) => previous + 1, 0);
   const lastFrame = useRef(0);
-  const { phase, score } = game;
+  const { phase, score, lives } = game;
   const playing = phase === 'playing';
   const inRound = playing || phase === 'defeat';
   const joystickRadius = MOBILE_JOYSTICK_RADIUS * scale;
@@ -94,7 +94,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
         onStart={start}
         onExit={exitGame}
       />
-      {inRound && <ScoreHud width={width} height={height} score={score} />}
+      {inRound && <ScoreHud width={width} height={height} score={score} lives={lives} />}
       {playing && mobile && (
         <MobileJoystick
           key={portrait ? 'portrait' : 'landscape'}

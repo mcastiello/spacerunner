@@ -91,7 +91,7 @@ interface PlayfieldProps {
 }
 
 export function Playfield({ game, ship, viewport }: PlayfieldProps) {
-  const { phase, player, entities, background } = game;
+  const { phase, player, playerAlpha, entities, background } = game;
   const { width, height, portrait, scale } = viewport;
   const playing = phase === 'playing';
   const impactLayout = `${width}:${height}:${scale}:${portrait}`;
@@ -109,14 +109,25 @@ export function Playfield({ game, ship, viewport }: PlayfieldProps) {
       <PixiTilingSprite texture="galaxy" width={width} height={height} tileX={background.galaxy} zIndex={0} />
       <PixiTilingSprite texture="slow-stars" width={width} height={height} tileX={background.slowStars} zIndex={1} />
       <PixiTilingSprite texture="fast-stars" width={width} height={height} tileX={background.fastStars} alpha={0.7} zIndex={2} />
-      <PixiContainer name="player" x={player.x} y={player.y} visible={playing} sortableChildren zIndex={3}>
+      <PixiContainer
+        key={player.id}
+        name="player"
+        x={player.x}
+        y={player.y}
+        alpha={playerAlpha}
+        visible={playing}
+        sortableChildren
+        zIndex={3}
+      >
         <ParticleAnimation active={playing}>
           <PixiParticles
             textures="particle fire"
             config={shipThruster}
             emit={playing}
             onAdded={(parent: PlayerContainer) => { ship.current = parent; }}
-            onRemoved={() => { ship.current = null; }}
+            onRemoved={(parent: PlayerContainer) => {
+              if (ship.current === parent) ship.current = null;
+            }}
             zIndex={0}
           />
         </ParticleAnimation>
@@ -151,6 +162,7 @@ function Hull({ game, entity, viewport }: { game: Game; entity: CollidableEntity
   const { id, kind } = entity;
   const { portrait, scale } = viewport;
   const [attached, setAttached] = useState(false);
+  const detectImpacts = attached && (kind !== 'player' || !game.playerInvulnerable);
   const reportImpact = useCallback((sources: string[]) => game.reportImpact(id, sources), [game, id]);
 
   const impactArea = useMemo(() => {
@@ -171,9 +183,9 @@ function Hull({ game, entity, viewport }: { game: Game; entity: CollidableEntity
       texture={hulls[kind].texture}
       zIndex={1}
       onAdded={() => setAttached(true)}
-      impactArea={attached ? impactArea : undefined}
+      impactArea={detectImpacts ? impactArea : undefined}
       impactClassName={String(id)}
-      detectImpacts={attached}
+      detectImpacts={detectImpacts}
       onImpact={reportImpact}
     />
   );

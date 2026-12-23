@@ -1,4 +1,16 @@
-import { FillStyle, PixiContainer, PixiGraphics, PixiText, Rectangle, TextAlign, type TextStyle } from '@mcastiello/pixi-reactive';
+import {
+  FillStyle,
+  PixiContainer,
+  PixiGraphics,
+  PixiSprite,
+  PixiText,
+  Rectangle,
+  TextAlign,
+  type ParentContext,
+  type TextStyle,
+} from '@mcastiello/pixi-reactive';
+import { useState, type ContextType } from 'react';
+import { PLAYER_SIZE } from './game';
 import { gameFont, MenuButton, menuScale } from './intro';
 
 const scoreFont: TextStyle = {
@@ -8,7 +20,8 @@ const scoreFont: TextStyle = {
   strokeThickness: 3,
 };
 
-const hudStyle: TextStyle = { ...scoreFont, fontSize: 24, align: TextAlign.Right };
+const hudFontSize = 24;
+const hudStyle: TextStyle = { ...scoreFont, fontSize: hudFontSize, align: TextAlign.Right };
 const resultLabelStyle: TextStyle = { ...scoreFont, fontSize: 52, align: TextAlign.Center };
 const resultScoreStyle: TextStyle = { ...scoreFont, fontSize: 76, align: TextAlign.Center };
 
@@ -22,14 +35,52 @@ function formatScore(score: number) {
   return String(score).padStart(6, '0');
 }
 
-export function ScoreHud({ width, height, score }: ScoreHudProps) {
+type HudParent = ContextType<typeof ParentContext>['parent'];
+
+export function ScoreHud({ width, height, score, lives }: ScoreHudProps & { lives: number }) {
+  const [textHeight, setTextHeight] = useState(hudFontSize);
   const scale = menuScale(width, height);
   const inset = 16 * scale;
+  const iconScale = textHeight / PLAYER_SIZE.width;
+  const spacing = PLAYER_SIZE.height * iconScale + 6;
+
+  function measureScore(parent: HudParent) {
+    // PixiText applies its style during the same commit that attaches it.
+    queueMicrotask(() => {
+      const bounds = parent.getChildByLabel('score-hud')?.getLocalBounds();
+      if (bounds?.height) setTextHeight(bounds.height);
+    });
+  }
 
   return (
-    <PixiText x={width - inset} y={inset} scaleX={scale} scaleY={scale} anchorX={1} style={hudStyle} zIndex={2} name="score-hud">
-      {`Points: ${formatScore(score)}`}
-    </PixiText>
+    <>
+      <PixiContainer x={inset} y={inset} scaleX={scale} scaleY={scale} zIndex={2} name="lives-hud">
+        {Array.from({ length: lives }, (_, index) => (
+          <PixiSprite
+            key={index}
+            texture="spaceship"
+            x={index * spacing}
+            anchorX={1}
+            scaleX={iconScale}
+            scaleY={iconScale}
+            rotation={-Math.PI / 2}
+          />
+        ))}
+      </PixiContainer>
+      <PixiText
+        x={width - inset}
+        y={inset}
+        scaleX={scale}
+        scaleY={scale}
+        anchorX={1}
+        style={hudStyle}
+        zIndex={2}
+        name="score-hud"
+        onAdded={measureScore}
+      >
+        {`Points: ${formatScore(score)}`}
+      </PixiText>
+    </>
   );
 }
 
