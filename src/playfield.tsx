@@ -1,7 +1,7 @@
 import { AnimationContext, PixiContainer, PixiDisplayObject, PixiSprite, PixiTilingSprite } from '@mcastiello/pixi-reactive';
 import { PixiParticles } from '@mcastiello/pixi-reactive-particles';
 import { Container, ParticleContainer } from 'pixi.js';
-import { useCallback, useContext, type ReactNode } from 'react';
+import { useCallback, useContext, useState, type ReactNode } from 'react';
 import { explosion, rocketThruster, shipThruster } from './effects';
 import { hitBoxes, type CollidableEntity, type Entity, type Game, type PlayerBounds } from './game';
 
@@ -75,7 +75,7 @@ export function Playfield({ game, ship }: { game: Game; ship: Container }) {
         <ParticleAnimation active={playing}>
           <PixiParticles textures="particle fire" config={shipThruster} emit={playing} zIndex={0} />
         </ParticleAnimation>
-        <Hull game={game} entity={player} active={playing} />
+        {playing && <Hull game={game} entity={player} />}
       </PixiDisplayObject>
       {entities.map((entity) => entity.kind !== 'player' && <Actor key={entity.id} entity={entity} game={game} />)}
     </PixiContainer>
@@ -93,17 +93,19 @@ function Actor({ entity, game }: { entity: Exclude<Entity, { kind: 'player' }>; 
   );
 }
 
-function Hull({ game, entity, active = true }: { game: Game; entity: CollidableEntity; active?: boolean }) {
+function Hull({ game, entity }: { game: Game; entity: CollidableEntity }) {
   const { id, kind } = entity;
+  const [attached, setAttached] = useState(false);
   const reportImpact = useCallback((sources: string[]) => game.reportImpact(id, sources), [game, id]);
 
   return (
     <PixiSprite
       texture={hullTextures[kind]}
       zIndex={1}
-      impactArea={hitBoxes[kind]}
+      onAdded={() => setAttached(true)}
+      impactArea={attached ? hitBoxes[kind] : undefined}
       impactClassName={String(id)}
-      detectImpacts={active}
+      detectImpacts={attached}
       onImpact={reportImpact}
     />
   );
