@@ -1,7 +1,7 @@
 import { AnimationContext, PixiCanvas, RenderingContext } from '@mcastiello/pixi-reactive';
 import { useCallback, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Game, PLAYER_SIZE, PLAYER_START_X } from './game';
+import { Game, MOBILE_JOYSTICK_INSET, MOBILE_JOYSTICK_RADIUS } from './game';
 import { Intro } from './intro';
 import { MobileJoystick } from './mobile-joystick';
 import { playerBounds, Playfield, type PlayerContainer } from './playfield';
@@ -41,9 +41,8 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   const { phase, score } = game;
   const playing = phase === 'playing';
   const inRound = playing || phase === 'defeat';
-  const shipHalfWidth = PLAYER_SIZE.width / 2;
-  const joystickRadius = shipHalfWidth * 1.25 * scale;
-  const joystickInset = (PLAYER_START_X + shipHalfWidth) * scale;
+  const joystickRadius = MOBILE_JOYSTICK_RADIUS * scale;
+  const joystickInset = MOBILE_JOYSTICK_INSET * scale;
 
   const start = useCallback(() => {
     game.start(mobile);

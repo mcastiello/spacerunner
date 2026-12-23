@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Game, PLAYER_SIZE, PLAYER_START_X } from '../src/game.ts';
+import { Game, MOBILE_JOYSTICK_INSET, MOBILE_JOYSTICK_RADIUS, PLAYER_SIZE } from '../src/game.ts';
 
 function createPlayfield(t, { width = 800, height = 600, portrait = false, mobile = false } = {}) {
   const intervals = new Map();
@@ -214,7 +214,9 @@ test('a viewport scale change drops pending reports even when logical dimensions
 test('mobile launch moves the ship ahead of the joystick and follows screen-relative angles', (t) => {
   const { game } = createPlayfield(t, { width: 1000, height: 800, mobile: true });
   const start = { ...game.player };
-  assert.ok(start.x >= PLAYER_START_X + PLAYER_SIZE.width);
+  assert.equal(MOBILE_JOYSTICK_RADIUS, PLAYER_SIZE.width);
+  assert.ok(MOBILE_JOYSTICK_INSET >= MOBILE_JOYSTICK_RADIUS);
+  assert.ok(start.x > MOBILE_JOYSTICK_INSET + MOBILE_JOYSTICK_RADIUS);
   assert.equal(start.y, (800 - PLAYER_SIZE.height) / 2);
 
   game.setJoystick(6, 8);

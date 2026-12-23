@@ -34,7 +34,9 @@ type Control = 'ArrowLeft' | 'ArrowUp' | 'ArrowRight' | 'ArrowDown' | ' ';
 
 export const PLAYER_SIZE: Readonly<PlayerBounds> = { width: 140, height: 118 };
 export const PLAYER_START_X = 30;
-const MOBILE_PLAYER_START_X = 190;
+export const MOBILE_JOYSTICK_RADIUS = PLAYER_SIZE.width;
+export const MOBILE_JOYSTICK_INSET = MOBILE_JOYSTICK_RADIUS + 10;
+const MOBILE_PLAYER_START_X = MOBILE_JOYSTICK_INSET + MOBILE_JOYSTICK_RADIUS + 20;
 const PLAYER_SPEED = 5;
 const JOYSTICK_FIRE_INTERVAL = 240;
 const ALIEN_HEIGHT = 115;
