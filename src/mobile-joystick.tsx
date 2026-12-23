@@ -16,7 +16,7 @@ export function MobileJoystick({ x, y, radius, game }: MobileJoystickProps) {
   const deltaX = active ? pointer.x - x : 0;
   const deltaY = active ? pointer.y - y : 0;
   const distance = Math.hypot(deltaX, deltaY);
-  const thumbRadius = radius / 3;
+  const thumbRadius = radius / 2;
   const maxOffset = radius - thumbRadius;
   const scale = distance > maxOffset ? maxOffset / distance : 1;
 
@@ -59,12 +59,12 @@ export function MobileJoystick({ x, y, radius, game }: MobileJoystickProps) {
         onPointerCancel={release}
       >
         <Circle x={0} y={0} radius={radius}>
-          <FillStyle color={0xffffff} alpha={0.1} />
+          <FillStyle color={0xffffff} alpha={0.25} />
         </Circle>
       </PixiGraphics>
       <PixiGraphics name="joystick-thumb" x={x + deltaX * scale} y={y + deltaY * scale} zIndex={1}>
         <Circle x={0} y={0} radius={thumbRadius}>
-          <FillStyle color={0xff0000} alpha={0.3} />
+          <FillStyle color={0xff0000} alpha={0.4} />
         </Circle>
       </PixiGraphics>
     </PixiContainer>
