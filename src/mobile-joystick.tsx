@@ -30,7 +30,7 @@ interface MobileJoystickProps {
 export function MobileJoystick({ x, y, radius, game }: MobileJoystickProps) {
   const pointer = useContext(PointerContext);
   const [pressed, setPressed] = useState(false);
-  const [baseGradient] = useState(() => createGradientTexture(0, 0.25, 1));
+  const [baseGradient] = useState(() => createGradientTexture(0.2, 0, 1));
   const [thumbGradient] = useState(() => createGradientTexture(0.6, 1, 0.5));
   const active = pressed && pointer.selected && pointer.over;
   const deltaX = active ? pointer.x - x : 0;
