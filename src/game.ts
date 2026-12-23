@@ -40,6 +40,10 @@ const MOBILE_PLAYER_START_X = MOBILE_JOYSTICK_INSET + MOBILE_JOYSTICK_RADIUS + 2
 const PLAYER_SPEED = 5;
 const JOYSTICK_FIRE_INTERVAL = 240;
 const ALIEN_HEIGHT = 115;
+const MAX_ALIEN_SHIPS = 5;
+const INITIAL_ALIEN_SPAWN_DELAY = 2000;
+const MIN_ALIEN_SPAWN_DELAY = 1000;
+const ALIEN_SPAWN_DELAY_STEP = 20;
 export const hitBoxes = {
   player: { x: 35, y: 30, width: 50, height: 59 },
   alien: { x: 35, y: 29, width: 70, height: 58 },
@@ -85,7 +89,7 @@ export class Game {
     this.player.y = Math.round((this.height - PLAYER_SIZE.height) / 2);
     this.phase = 'playing';
     this.entities.push(this.player);
-    this.alienSpawnTimer = window.setInterval(() => this.spawnAlien(), 2000);
+    this.scheduleAlienSpawn();
   }
 
   resize(width: number, height: number, portrait: boolean): void {
@@ -168,7 +172,7 @@ export class Game {
   }
 
   dispose(): void {
-    window.clearInterval(this.alienSpawnTimer);
+    window.clearTimeout(this.alienSpawnTimer);
     window.clearTimeout(this.defeatTimer);
     this.alienSpawnTimer = undefined;
     this.defeatTimer = undefined;
@@ -264,13 +268,24 @@ export class Game {
     this.phase = 'defeat';
     this.joystickMovement = undefined;
     this.stopJoystickFire();
-    window.clearInterval(this.alienSpawnTimer);
+    window.clearTimeout(this.alienSpawnTimer);
     this.alienSpawnTimer = undefined;
     this.defeatTimer = window.setTimeout(() => {
       this.clearEntities();
       this.phase = 'results';
       this.defeatTimer = undefined;
     }, 2000);
+  }
+
+  private scheduleAlienSpawn(delay = INITIAL_ALIEN_SPAWN_DELAY): void {
+    this.alienSpawnTimer = window.setTimeout(() => {
+      if (this.phase !== 'playing') return;
+
+      const alienCount = this.entities.filter((entity) => entity.kind === 'alien').length;
+      if (alienCount < MAX_ALIEN_SHIPS) this.spawnAlien();
+
+      this.scheduleAlienSpawn(Math.max(MIN_ALIEN_SPAWN_DELAY, delay - ALIEN_SPAWN_DELAY_STEP));
+    }, delay);
   }
 
   private spawnAlien(): void {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Game, MOBILE_JOYSTICK_INSET, MOBILE_JOYSTICK_RADIUS, PLAYER_SIZE } from '../src/game.ts';
 
-function createPlayfield(t, { width = 800, height = 600, portrait = false, mobile = false } = {}) {
+function createGame(t, { width = 800, height = 600, portrait = false, mobile = false } = {}) {
   const intervals = new Map();
   const timeouts = new Map();
   let nextTimer = 1;
@@ -35,16 +35,30 @@ function createPlayfield(t, { width = 800, height = 600, portrait = false, mobil
     else globalThis.window = previousWindow;
   });
 
-  const { callback: spawnAlien } = intervals.values().next().value;
-  spawnAlien();
-  spawnAlien();
+  function runNextTimeout() {
+    const [next] = timeouts.entries();
+    assert.ok(next, 'expected a scheduled timeout');
+    const [id, { callback, delay }] = next;
+    timeouts.delete(id);
+    callback();
+    return delay;
+  }
+
+  return { game, intervals, timeouts, runNextTimeout };
+}
+
+function createPlayfield(t, options) {
+  const timers = createGame(t, options);
+  const { game, intervals, runNextTimeout } = timers;
+  runNextTimeout();
+  runNextTimeout();
   const [shooter, otherAlien] = game.entities.filter((entity) => entity.kind === 'alien');
   intervals.get(shooter.shootTimer).callback();
   const torpedo = game.entities.find((entity) => entity.kind === 'torpedo');
   game.pressControl(' ');
   const rocket = game.entities.find((entity) => entity.kind === 'rocket');
 
-  return { game, shooter, otherAlien, torpedo, rocket, intervals, timeouts };
+  return { ...timers, shooter, otherAlien, torpedo, rocket };
 }
 
 function reportImpact(game, source, target) {
@@ -149,7 +163,7 @@ test('collisions without a player rocket and projectiles leaving the world award
 });
 
 test('the score freezes at defeat, stays visible in results, and resets on the next start', (t) => {
-  const { game, shooter, otherAlien, rocket, torpedo, timeouts } = createPlayfield(t);
+  const { game, shooter, otherAlien, rocket, torpedo, runNextTimeout } = createPlayfield(t);
   reportImpact(game, rocket, torpedo);
   game.step();
   assert.equal(game.score, 1);
@@ -163,9 +177,7 @@ test('the score freezes at defeat, stays visible in results, and resets on the n
   game.step();
   assert.equal(game.score, 1);
 
-  const [resultsTimer] = timeouts.values();
-  assert.equal(resultsTimer.delay, 2000);
-  resultsTimer.callback();
+  assert.equal(runNextTimeout(), 2000);
   assert.equal(game.phase, 'results');
   assert.equal(game.score, 1);
   assert.deepEqual(game.entities, []);
@@ -264,7 +276,7 @@ test('joystick press fires immediately and repeats until release', (t) => {
 });
 
 test('defeat and disposal clear joystick input', (t) => {
-  const { game, torpedo, intervals, timeouts } = createPlayfield(t, { mobile: true });
+  const { game, torpedo, intervals, runNextTimeout } = createPlayfield(t, { mobile: true });
   const existingTimers = new Set(intervals.keys());
   game.startJoystickFire();
   game.setJoystick(10, 0);
@@ -278,8 +290,7 @@ test('defeat and disposal clear joystick input', (t) => {
   game.startJoystickFire();
   assert.ok([...intervals.keys()].every((id) => existingTimers.has(id)));
 
-  const [resultsTimer] = timeouts.values();
-  resultsTimer.callback();
+  runNextTimeout();
   game.backToIntro();
   game.start(true);
   const position = { ...game.player };
@@ -291,4 +302,60 @@ test('defeat and disposal clear joystick input', (t) => {
   game.dispose();
   assert.equal(intervals.size, 0);
   assert.equal(game.phase, 'intro');
+});
+
+test('alien spawn attempts gradually reach a stable minimum delay', (t) => {
+  const { timeouts, runNextTimeout } = createGame(t);
+
+  for (let delay = 2000; delay >= 1000; delay -= 20) {
+    assert.equal(runNextTimeout(), delay);
+    assert.equal(timeouts.size, 1);
+  }
+  assert.equal(runNextTimeout(), 1000);
+  assert.equal(runNextTimeout(), 1000);
+});
+
+test('alien spawning pauses at five active ships and resumes when a ship leaves', (t) => {
+  const { game, runNextTimeout } = createGame(t);
+  const aliens = () => game.entities.filter((entity) => entity.kind === 'alien');
+
+  for (let count = 1; count <= 5; count++) {
+    runNextTimeout();
+    assert.equal(aliens().length, count);
+  }
+
+  const [departing, ...remaining] = aliens();
+  assert.equal(runNextTimeout(), 1900);
+  assert.equal(runNextTimeout(), 1880);
+  assert.deepEqual(aliens(), [departing, ...remaining]);
+
+  departing.x = -151;
+  game.step();
+  assert.deepEqual(aliens(), remaining);
+
+  assert.equal(runNextTimeout(), 1860);
+  assert.equal(aliens().length, 5);
+  assert.deepEqual(aliens().slice(0, 4), remaining);
+});
+
+test('defeat and disposal cancel alien spawning and the next game resets its pace', (t) => {
+  const { game, timeouts, runNextTimeout } = createGame(t);
+  assert.equal(runNextTimeout(), 2000);
+  assert.equal(runNextTimeout(), 1980);
+
+  const [pendingSpawn] = timeouts.keys();
+  const alien = game.entities.find((entity) => entity.kind === 'alien');
+  reportImpact(game, alien, game.player);
+  game.step();
+  assert.equal(game.phase, 'defeat');
+  assert.ok(!timeouts.has(pendingSpawn));
+  assert.equal(timeouts.size, 1);
+
+  assert.equal(runNextTimeout(), 2000);
+  game.backToIntro();
+  game.start();
+  assert.equal(runNextTimeout(), 2000);
+
+  game.dispose();
+  assert.equal(timeouts.size, 0);
 });
