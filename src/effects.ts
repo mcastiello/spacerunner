@@ -1,4 +1,5 @@
 import type { ParticleEmitterConfig } from '@mcastiello/pixi-reactive-particles';
+import { EXPLOSION_TIMING } from './game';
 
 function thruster(radius: number, lifetime: number, x: number, y: number): ParticleEmitterConfig {
   return {
@@ -29,9 +30,9 @@ export const explosion: ParticleEmitterConfig = {
   speed: { start: 200, end: 200 },
   startRotation: { min: 0, max: 0 },
   rotationSpeed: { min: 0, max: 0 },
-  lifetime: { min: 0.8, max: 0.8 },
+  lifetime: { min: EXPLOSION_TIMING.particles, max: EXPLOSION_TIMING.particles },
   frequency: 0.05,
-  emitterLifetime: 0.3,
+  emitterLifetime: EXPLOSION_TIMING.emission,
   maxParticles: 1000,
   spawnType: 'burst',
   particlesPerWave: 20,

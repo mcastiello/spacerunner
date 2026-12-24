@@ -11,29 +11,29 @@ interface Position {
 }
 
 interface EntityPosition extends Position {
-  readonly id: number;
+  id: number;
 }
 
 type Player = EntityPosition & { kind: 'player' };
-type Rocket = EntityPosition & { kind: 'rocket' };
-type Torpedo = EntityPosition & { kind: 'torpedo' };
-type Explosion = EntityPosition & { kind: 'explosion' };
+type Missile = EntityPosition & { kind: 'rocket' | 'torpedo' };
+type Explosion = EntityPosition & { kind: 'explosion'; remainingMs: number };
 
 interface Alien extends EntityPosition {
   kind: 'alien';
   direction: number;
   steer: number;
   changeCounter: number;
-  shootTimer: number;
+  shootTimer?: number;
 }
 
-export type CollidableEntity = Player | Alien | Rocket | Torpedo;
+export type CollidableEntity = Player | Alien | Missile;
 export type Entity = CollidableEntity | Explosion;
 
 type Control = 'ArrowLeft' | 'ArrowUp' | 'ArrowRight' | 'ArrowDown' | ' ';
 
 export const PLAYER_SIZE: Readonly<PlayerBounds> = { width: 140, height: 118 };
 export const ALIEN_SIZE: Readonly<PlayerBounds> = { width: 140, height: 115 };
+export const EXPLOSION_TIMING = { emission: 0.3, particles: 0.8 } as const;
 export const PLAYER_START_X = 30;
 export const MOBILE_JOYSTICK_RADIUS = PLAYER_SIZE.width;
 export const MOBILE_JOYSTICK_INSET = MOBILE_JOYSTICK_RADIUS + 10;
@@ -51,6 +51,10 @@ const ALIEN_SPAWN_OFFSET = 50;
 const ALIEN_GAP_PX = 10;
 const INITIAL_ALIEN_SPAWN_DELAY = 2000;
 const ALIEN_SPAWN_DELAY_STEP = 20;
+const EXPLOSION_DURATION_MS = (EXPLOSION_TIMING.emission + EXPLOSION_TIMING.particles) * 1000;
+const MAX_POOLED_ENTITIES = 64;
+// Allow the rocket's short exhaust trail to clear the edge after its hull.
+const ROCKET_EXHAUST_LENGTH = 30;
 export const hitBoxes = {
   player: { x: 35, y: 30, width: 50, height: 59 },
   alien: { x: 35, y: 29, width: 70, height: 58 },
@@ -78,6 +82,8 @@ export class Game {
   readonly background = { galaxy: 0, slowStars: 0, fastStars: 0 };
 
   private readonly impactTargets = new Map<number, Set<number>>();
+  private readonly availableAliens: Alien[] = [];
+  private readonly availableMissiles: Missile[] = [];
   private nextId = 1;
   private moveX = 0;
   private moveY = 0;
@@ -137,8 +143,13 @@ export class Game {
 
     // Advance all alien hulls together so an impact cannot interrupt their spacing.
     const alienTravel = ALIEN_SPEED * Math.min(elapsedMs, MAX_ALIEN_STEP_MS);
-    for (const entity of this.entities) {
+    for (let index = this.entities.length - 1; index >= 0; index--) {
+      const entity = this.entities[index];
       if (entity.kind === 'alien') entity.x -= alienTravel;
+      if (entity.kind === 'explosion') {
+        entity.remainingMs -= elapsedMs;
+        if (entity.remainingMs <= 0) this.remove(entity);
+      }
     }
 
     // Impacts can remove the current entity or append an explosion during this pass.
@@ -209,6 +220,8 @@ export class Game {
     this.defeatTimer = undefined;
     this.respawn = undefined;
     this.clearEntities();
+    this.availableAliens.length = 0;
+    this.availableMissiles.length = 0;
     this.stopMoving();
     this.joystickMovement = undefined;
     this.stopJoystickFire();
@@ -232,9 +245,12 @@ export class Game {
         this.updateAlien(entity);
         break;
       case 'rocket':
+        entity.x += 15;
+        if (entity.x >= this.width + ROCKET_EXHAUST_LENGTH) this.remove(entity);
+        break;
       case 'torpedo':
-        entity.x += entity.kind === 'rocket' ? 15 : -15;
-        if (entity.x > this.width + 200 || entity.x < -50) this.remove(entity);
+        entity.x -= 15;
+        if (entity.x + hitBoxes.torpedo.width <= 0) this.remove(entity);
         break;
       case 'explosion':
         break;
@@ -250,7 +266,7 @@ export class Game {
     }
     alien.changeCounter++;
 
-    if (alien.x < -ALIEN_SIZE.width - 10) this.remove(alien);
+    if (alien.x + ALIEN_SIZE.width <= 0) this.remove(alien);
   }
 
   private resolveImpact(source: Entity, now: number): void {
@@ -286,6 +302,7 @@ export class Game {
         id: this.nextId++,
         x: entity.x + box.x + box.width / 2,
         y: entity.y + box.y + box.height / 2,
+        remainingMs: EXPLOSION_DURATION_MS,
       });
     }
 
@@ -372,18 +389,26 @@ export class Game {
   }
 
   private spawnAlien(): void {
-    const alien: Alien = {
+    const alien: Alien = this.availableAliens.pop() ?? {
       kind: 'alien',
-      id: this.nextId++,
-      x: this.width + ALIEN_SPAWN_OFFSET,
-      y: Math.round((this.height - ALIEN_SIZE.height) * Math.random()),
-      direction: Math.round(Math.random() * 100) % 2 === 0 ? 1 : -1,
-      steer: Math.round(Math.random() * 50) + 10,
+      id: 0,
+      x: 0,
+      y: 0,
+      direction: 0,
+      steer: 0,
       changeCounter: 0,
-      shootTimer: window.setInterval(() => {
-        this.spawnMissile('torpedo', alien.x - 10, alien.y + ALIEN_SIZE.height / 2 - 10);
-      }, 200 + Math.round(Math.random() * 1000)),
     };
+    const id = this.nextId++;
+    alien.id = id;
+    alien.x = this.width + ALIEN_SPAWN_OFFSET;
+    alien.y = Math.round((this.height - ALIEN_SIZE.height) * Math.random());
+    alien.direction = Math.round(Math.random() * 100) % 2 === 0 ? 1 : -1;
+    alien.steer = Math.round(Math.random() * 50) + 10;
+    alien.changeCounter = 0;
+    alien.shootTimer = window.setInterval(() => {
+      if (alien.id !== id || alien.shootTimer === undefined) return;
+      this.spawnMissile('torpedo', alien.x - 10, alien.y + ALIEN_SIZE.height / 2 - 10);
+    }, 200 + Math.round(Math.random() * 1000));
     this.entities.push(alien);
   }
 
@@ -395,8 +420,13 @@ export class Game {
     this.spawnMissile('rocket', x + 95, y + 85);
   }
 
-  private spawnMissile(kind: 'rocket' | 'torpedo', x: number, y: number): void {
-    this.entities.push({ kind, id: this.nextId++, x, y });
+  private spawnMissile(kind: Missile['kind'], x: number, y: number): void {
+    const missile = this.availableMissiles.pop() ?? { kind, id: 0, x: 0, y: 0 };
+    missile.kind = kind;
+    missile.id = this.nextId++;
+    missile.x = x;
+    missile.y = y;
+    this.entities.push(missile);
   }
 
   private remove(entity: Entity): void {
@@ -404,13 +434,23 @@ export class Game {
     if (index < 0) return;
 
     this.entities.splice(index, 1);
-    if (entity.kind === 'alien') window.clearInterval(entity.shootTimer);
+    this.recycle(entity);
+  }
+
+  private recycle(entity: Entity): void {
+    // IDs follow a spawn, so delayed reports cannot target a recycled object.
+    this.impactTargets.delete(entity.id);
+    if (entity.kind === 'alien') {
+      window.clearInterval(entity.shootTimer);
+      entity.shootTimer = undefined;
+      if (this.availableAliens.length < MAX_POOLED_ENTITIES) this.availableAliens.push(entity);
+    } else if (entity.kind === 'rocket' || entity.kind === 'torpedo') {
+      if (this.availableMissiles.length < MAX_POOLED_ENTITIES) this.availableMissiles.push(entity);
+    }
   }
 
   private clearEntities(): void {
-    for (const entity of this.entities) {
-      if (entity.kind === 'alien') window.clearInterval(entity.shootTimer);
-    }
+    for (const entity of this.entities) this.recycle(entity);
     this.entities.length = 0;
     this.impactTargets.clear();
   }
