@@ -1,4 +1,4 @@
-import { AnimationContext, PixiContainer, PixiSprite, PixiTilingSprite, type ParentContext } from '@mcastiello/pixi-reactive';
+import { AnimationContext, PixiContainer, PixiSprite, PixiTilingSprite, type Area, type ParentContext } from '@mcastiello/pixi-reactive';
 import { PixiParticles } from '@mcastiello/pixi-reactive-particles';
 import { useCallback, useContext, useMemo, useState, type ContextType, type ReactNode, type RefObject } from 'react';
 import { explosion, rocketThruster, shipThruster } from './effects';
@@ -28,6 +28,11 @@ const hulls = {
   rocket: { texture: 'large-missile', width: hitBoxes.rocket.width },
   torpedo: { texture: 'enemy-missile', width: hitBoxes.torpedo.width },
 };
+const shipContactClasses = { player: 'player-hull', alien: 'alien-hull' };
+const shipContactFilters = { player: [shipContactClasses.alien], alien: [shipContactClasses.player] };
+const shipContactWidth = 108;
+const shipContactHeight = 84;
+
 const pausedAnimation = {
   frameId: 0,
   elapsed: 0,
@@ -132,6 +137,7 @@ export function Playfield({ game, ship, viewport }: PlayfieldProps) {
           />
         </ParticleAnimation>
         {playing && <Hull key={impactLayout} game={game} entity={player} viewport={viewport} />}
+        {playing && <ShipContact key={`contact:${impactLayout}`} game={game} entity={player} viewport={viewport} />}
       </PixiContainer>
       {entities.map((entity) => entity.kind !== 'player' && (
         <Actor key={entity.id} entity={entity} game={game} viewport={viewport} impactLayout={impactLayout} />
@@ -153,8 +159,57 @@ function Actor({ entity, game, viewport, impactLayout }: ActorProps) {
     <PixiContainer x={x} y={y} name={kind} zIndex={id + 3}>
       {kind === 'rocket' && <PixiParticles textures="particle" config={rocketThruster} zIndex={0} />}
       {kind !== 'explosion' && <Hull key={impactLayout} game={game} entity={entity} viewport={viewport} />}
+      {kind === 'alien' && game.phase === 'playing' && (
+        <ShipContact key={`contact:${impactLayout}`} game={game} entity={entity} viewport={viewport} />
+      )}
       {kind === 'explosion' && <PixiParticles textures="particle" config={explosion} />}
     </PixiContainer>
+  );
+}
+
+function screenImpactArea(box: Area, width: number, portrait: boolean, scale: number): Area {
+  // ImpactContext offsets are measured from the sprite's transformed bounds.
+  return portrait
+    ? {
+        x: box.y * scale,
+        y: (width - box.x - box.width) * scale,
+        width: box.height * scale,
+        height: box.width * scale,
+      }
+    : { x: box.x * scale, y: box.y * scale, width: box.width * scale, height: box.height * scale };
+}
+
+interface ShipContactProps {
+  game: Game;
+  entity: Extract<CollidableEntity, { kind: 'player' | 'alien' }>;
+  viewport: Viewport;
+}
+
+function ShipContact({ game, entity, viewport }: ShipContactProps) {
+  const { id, kind } = entity;
+  const { portrait, scale } = viewport;
+  const playerId = game.player.id;
+  const [attached, setAttached] = useState(false);
+  const reportContact = useCallback(() => game.reportImpact(playerId, [String(id)]), [game, id, playerId]);
+  const size = kind === 'player' ? PLAYER_SIZE : ALIEN_SIZE;
+  const impactArea = useMemo(() => screenImpactArea({
+    x: (size.width - shipContactWidth) / 2,
+    y: (size.height - shipContactHeight) / 2,
+    width: shipContactWidth,
+    height: shipContactHeight,
+  }, size.width, portrait, scale), [size, portrait, scale]);
+
+  return (
+    <PixiSprite
+      texture={hulls[kind].texture}
+      alpha={0}
+      onAdded={() => setAttached(true)}
+      impactArea={impactArea}
+      impactClassName={shipContactClasses[kind]}
+      impactFilter={shipContactFilters[kind]}
+      detectImpacts={attached && !game.playerInvulnerable}
+      onImpact={kind === 'alien' ? reportContact : undefined}
+    />
   );
 }
 
@@ -165,18 +220,10 @@ function Hull({ game, entity, viewport }: { game: Game; entity: CollidableEntity
   const detectImpacts = attached && (kind !== 'player' || !game.playerInvulnerable);
   const reportImpact = useCallback((sources: string[]) => game.reportImpact(id, sources), [game, id]);
 
-  const impactArea = useMemo(() => {
-    const box = hitBoxes[kind];
-    // ImpactContext offsets are measured from the sprite's transformed bounds.
-    return portrait
-      ? {
-          x: box.y * scale,
-          y: (hulls[kind].width - box.x - box.width) * scale,
-          width: box.height * scale,
-          height: box.width * scale,
-        }
-      : { x: box.x * scale, y: box.y * scale, width: box.width * scale, height: box.height * scale };
-  }, [kind, portrait, scale]);
+  const impactArea = useMemo(
+    () => screenImpactArea(hitBoxes[kind], hulls[kind].width, portrait, scale),
+    [kind, portrait, scale],
+  );
 
   return (
     <PixiSprite

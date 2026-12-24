@@ -48,9 +48,15 @@ const FRAME_DURATION = 1000 / 60;
 const ALIEN_SPEED = 5 / FRAME_DURATION;
 const MAX_ALIEN_STEP_MS = 50;
 const ALIEN_SPAWN_OFFSET = 50;
+const ALIEN_EDGE_INSET = 10;
+const ALIEN_ENTRY_BANDS = 5;
 const ALIEN_GAP_PX = 10;
 const INITIAL_ALIEN_SPAWN_DELAY = 2000;
 const ALIEN_SPAWN_DELAY_STEP = 20;
+const ALIEN_MIN_SHOT_DELAY = 200;
+const ALIEN_INITIAL_MAX_SHOT_DELAY = 1000;
+const ALIEN_FINAL_MAX_SHOT_DELAY = 400;
+const ALIEN_SHOT_RAMP_MS = 180_000;
 const EXPLOSION_DURATION_MS = (EXPLOSION_TIMING.emission + EXPLOSION_TIMING.particles) * 1000;
 const MAX_POOLED_ENTITIES = 64;
 // Allow the rocket's short exhaust trail to clear the edge after its hull.
@@ -84,6 +90,7 @@ export class Game {
   private readonly impactTargets = new Map<number, Set<number>>();
   private readonly availableAliens: Alien[] = [];
   private readonly availableMissiles: Missile[] = [];
+  private readonly alienEntryBands: number[] = [];
   private nextId = 1;
   private moveX = 0;
   private moveY = 0;
@@ -96,6 +103,7 @@ export class Game {
   private playerStartX = PLAYER_START_X;
   private respawn?: { startedAt: number; elapsed: number };
   private alienSpawnTimer?: number;
+  private alienFireElapsed = 0;
   private defeatTimer?: number;
 
   get playerAlpha(): number {
@@ -115,6 +123,8 @@ export class Game {
 
     this.score = 0;
     this.lives = STARTING_LIVES;
+    this.alienEntryBands.length = 0;
+    this.alienFireElapsed = 0;
     this.playerStartX = mobile ? MOBILE_PLAYER_START_X : PLAYER_START_X;
     this.phase = 'playing';
     this.placePlayer(this.playerStartX);
@@ -136,6 +146,7 @@ export class Game {
   step(playerBounds: PlayerBounds = PLAYER_SIZE, now = performance.now(), elapsedMs = FRAME_DURATION): void {
     if (this.phase === 'intro' || this.phase === 'results') return;
 
+    if (this.phase === 'playing') this.alienFireElapsed += elapsedMs;
     this.advanceRespawn(now);
     this.background.galaxy -= 0.05;
     this.background.slowStars -= 1;
@@ -207,6 +218,8 @@ export class Game {
     // The target's ImpactContext callback reports the IDs of sources that hit it.
     for (const source of sources) {
       const sourceId = Number(source);
+      if (!Number.isInteger(sourceId)) continue;
+
       const targets = this.impactTargets.get(sourceId) ?? new Set<number>();
       targets.add(targetId);
       this.impactTargets.set(sourceId, targets);
@@ -258,7 +271,12 @@ export class Game {
   }
 
   private updateAlien(alien: Alien): void {
-    alien.y = clamp(alien.y + alien.direction, 10, this.height - 10 - ALIEN_SIZE.height);
+    if (alien.x >= this.width) return;
+
+    const maxY = this.alienMaxY;
+    alien.y = clamp(alien.y + alien.direction, ALIEN_EDGE_INSET, maxY);
+    if (alien.y === ALIEN_EDGE_INSET) alien.direction = 1;
+    else if (alien.y === maxY) alien.direction = -1;
 
     if (alien.changeCounter === 10) {
       if (Math.round(Math.random() * 10000) % alien.steer === 0) alien.direction *= -1;
@@ -348,6 +366,9 @@ export class Game {
     this.stopJoystickFire();
     window.clearTimeout(this.alienSpawnTimer);
     this.alienSpawnTimer = undefined;
+    for (const entity of this.entities) {
+      if (entity.kind === 'alien') this.stopAlienFire(entity);
+    }
     this.defeatTimer = window.setTimeout(() => {
       this.clearEntities();
       this.phase = 'results';
@@ -388,6 +409,21 @@ export class Game {
     }, wait);
   }
 
+  private get alienMaxY(): number {
+    return Math.max(ALIEN_EDGE_INSET, this.height - ALIEN_EDGE_INSET - ALIEN_SIZE.height);
+  }
+
+  private takeAlienEntryY(): number {
+    // Use every band in a random order before filling the entry edge again.
+    if (this.alienEntryBands.length === 0) {
+      for (let band = 0; band < ALIEN_ENTRY_BANDS; band++) this.alienEntryBands.push(band);
+    }
+    const index = Math.floor(Math.random() * this.alienEntryBands.length);
+    const [band] = this.alienEntryBands.splice(index, 1);
+    const position = (band + Math.random()) / ALIEN_ENTRY_BANDS;
+    return ALIEN_EDGE_INSET + position * (this.alienMaxY - ALIEN_EDGE_INSET);
+  }
+
   private spawnAlien(): void {
     const alien: Alien = this.availableAliens.pop() ?? {
       kind: 'alien',
@@ -398,18 +434,33 @@ export class Game {
       steer: 0,
       changeCounter: 0,
     };
-    const id = this.nextId++;
-    alien.id = id;
+    alien.id = this.nextId++;
     alien.x = this.width + ALIEN_SPAWN_OFFSET;
-    alien.y = Math.round((this.height - ALIEN_SIZE.height) * Math.random());
+    alien.y = this.takeAlienEntryY();
     alien.direction = Math.round(Math.random() * 100) % 2 === 0 ? 1 : -1;
     alien.steer = Math.round(Math.random() * 50) + 10;
     alien.changeCounter = 0;
-    alien.shootTimer = window.setInterval(() => {
-      if (alien.id !== id || alien.shootTimer === undefined) return;
-      this.spawnMissile('torpedo', alien.x - 10, alien.y + ALIEN_SIZE.height / 2 - 10);
-    }, 200 + Math.round(Math.random() * 1000));
     this.entities.push(alien);
+    this.scheduleAlienShot(alien);
+  }
+
+  private scheduleAlienShot(alien: Alien): void {
+    const progress = Math.min(this.alienFireElapsed / ALIEN_SHOT_RAMP_MS, 1);
+    const reduction = (ALIEN_INITIAL_MAX_SHOT_DELAY - ALIEN_FINAL_MAX_SHOT_DELAY) * progress;
+    const maxDelay = Math.round(ALIEN_INITIAL_MAX_SHOT_DELAY - reduction);
+    const delay = ALIEN_MIN_SHOT_DELAY + Math.floor(Math.random() * (maxDelay - ALIEN_MIN_SHOT_DELAY + 1));
+    const id = alien.id;
+    const timer = window.setTimeout(() => {
+      if (alien.id !== id || alien.shootTimer !== timer) return;
+      this.spawnMissile('torpedo', alien.x - 10, alien.y + ALIEN_SIZE.height / 2 - 10);
+      this.scheduleAlienShot(alien);
+    }, delay);
+    alien.shootTimer = timer;
+  }
+
+  private stopAlienFire(alien: Alien): void {
+    window.clearTimeout(alien.shootTimer);
+    alien.shootTimer = undefined;
   }
 
   private fireRockets(): void {
@@ -441,8 +492,7 @@ export class Game {
     // IDs follow a spawn, so delayed reports cannot target a recycled object.
     this.impactTargets.delete(entity.id);
     if (entity.kind === 'alien') {
-      window.clearInterval(entity.shootTimer);
-      entity.shootTimer = undefined;
+      this.stopAlienFire(entity);
       if (this.availableAliens.length < MAX_POOLED_ENTITIES) this.availableAliens.push(entity);
     } else if (entity.kind === 'rocket' || entity.kind === 'torpedo') {
       if (this.availableMissiles.length < MAX_POOLED_ENTITIES) this.availableMissiles.push(entity);
