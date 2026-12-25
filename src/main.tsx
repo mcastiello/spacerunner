@@ -16,6 +16,7 @@ const assetNames = [
 
 const textures = Object.fromEntries(assetNames.map((name) => [name, `./assets/${name}.png`]));
 
+/** Identifies phones, tablets with a desktop user agent, and other touch-first devices. */
 function hasMobileControls() {
   const { maxTouchPoints, userAgent } = navigator;
   return /android|iphone|ipad|ipod|mobile/i.test(userAgent)
@@ -24,11 +25,17 @@ function hasMobileControls() {
     ));
 }
 
+/**
+ * Connects the Pixi frame clock and React UI to one Game instance.
+ * The simulation advances during play and the final explosion. After that,
+ * the results screen offers Back to return to the start menu.
+ */
 function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   const [game] = useState(() => new Game());
   const animation = useAnimationClock();
   const { frameId, elapsed } = animation;
   const { width, height } = useContext(RenderingContext);
+  // Keep world x along the flight path. Only the playfield rotates in portrait.
   const portrait = width < height;
   const along = portrait ? height : width;
   const across = portrait ? width : height;
@@ -36,6 +43,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   const fieldWidth = along / scale;
   const fieldHeight = across / scale;
   const ship = useRef<PlayerContainer | null>(null);
+  // Game mutates its own state. Redraw reflects those changes in the Pixi components.
   const [, redraw] = useReducer((previous: number) => previous + 1, 0);
   const lastFrame = useRef(0);
   const { phase, score, lives } = game;
@@ -59,6 +67,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   useEffect(() => () => game.dispose(), [game]);
 
   useLayoutEffect(() => {
+    // Update simulation bounds before the next frame uses the resized playfield.
     if (fieldWidth && fieldHeight) {
       game.resize(fieldWidth, fieldHeight, portrait, scale);
       redraw();
@@ -66,6 +75,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   }, [game, fieldWidth, fieldHeight, portrait, scale]);
 
   useEffect(() => {
+    // Asset and layout changes can rerender React during the same Pixi frame.
     if (frameId === lastFrame.current) return;
     lastFrame.current = frameId;
     if (!inRound) return;
@@ -111,6 +121,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   );
 }
 
+/** Gives the simulation, splash, and particle effects the same frame and elapsed time. */
 function useAnimationClock() {
   const animation = useContext(AnimationContext);
   const { frameId, elapsed } = animation;
@@ -127,6 +138,7 @@ function useAnimationClock() {
   return frame.elapsed === elapsed ? animation : { ...animation, elapsed: frame.elapsed };
 }
 
+/** Owns the Pixi canvas and forwards asset readiness to the splash and playfield. */
 function SpaceRunner() {
   const [ready, setReady] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -148,6 +160,7 @@ if (!root) throw new Error('Missing Space Runner mount element.');
 const mobile = hasMobileControls();
 const leaveFullscreen = mobile ? setupMobileFullscreen(root) : undefined;
 
+/** Handles Exit from either menu and leaves game fullscreen before navigating away. */
 async function exitGame() {
   if (leaveFullscreen) await leaveFullscreen();
   window.location.href = 'https://github.com/mcastiello/spacerunner';
@@ -155,4 +168,5 @@ async function exitGame() {
 
 const app = createRoot(root);
 const render = () => app.render(<SpaceRunner />);
+// Give the font time to load before Pixi measures its text. A font error still lets the game start.
 void document.fonts.load('36px Orbitron').then(render, render);

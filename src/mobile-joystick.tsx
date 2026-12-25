@@ -4,6 +4,7 @@ import type { Game } from './game';
 
 const gradientSize = 128;
 
+/** Builds a tintable alpha gradient whose fade starts at a fraction of the radius. */
 function createGradientTexture(innerRadius: number, innerOpacity: number, edgeOpacity: number) {
   const canvas = document.createElement('canvas');
   canvas.width = gradientSize;
@@ -27,11 +28,13 @@ interface MobileJoystickProps {
   game: Game;
 }
 
+/** Converts a press on the joystick into screen-space movement and continuous fire while held. */
 export function MobileJoystick({ x, y, radius, game }: MobileJoystickProps) {
   const pointer = useContext(PointerContext);
   const [pressed, setPressed] = useState(false);
   const [baseGradient] = useState(() => createGradientTexture(0.5, 0, 1));
   const [thumbGradient] = useState(() => createGradientTexture(0.6, 1, 0.5));
+  // A pointer already held elsewhere on the canvas cannot take over the joystick.
   const active = pressed && pointer.selected && pointer.over;
   const deltaX = active ? pointer.x - x : 0;
   const deltaY = active ? pointer.y - y : 0;
@@ -39,6 +42,7 @@ export function MobileJoystick({ x, y, radius, game }: MobileJoystickProps) {
   const thumbRadius = radius / 2;
   const baseGradientScale = radius * 2 / gradientSize;
   const thumbGradientScale = thumbRadius * 2 / gradientSize;
+  // Clamp the drawn thumb to the base rim while preserving the pointer's direction for movement.
   const maxOffset = radius - thumbRadius;
   const scale = distance > maxOffset ? maxOffset / distance : 1;
 
@@ -54,6 +58,7 @@ export function MobileJoystick({ x, y, radius, game }: MobileJoystickProps) {
     game.stopJoystickFire();
   }, [game]);
 
+  // Also release from the canvas-wide state when a pointer event misses the joystick itself.
   useEffect(() => {
     if (!pointer.selected || !pointer.over) release();
   }, [pointer.selected, pointer.over, release]);
@@ -62,6 +67,7 @@ export function MobileJoystick({ x, y, radius, game }: MobileJoystickProps) {
     if (active) game.setJoystick(deltaX, deltaY);
   }, [active, deltaX, deltaY, game]);
 
+  // The scene can unmount the joystick on rotation while the pointer is still held.
   useEffect(() => () => {
     game.setJoystick(0, 0);
     game.stopJoystickFire();

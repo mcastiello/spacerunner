@@ -32,6 +32,7 @@ const buttonStyle: TextStyle = {
   align: TextAlign.Center,
 };
 
+/** Scales the menu against the shorter viewport side so it fits either orientation. */
 export function menuScale(width: number, height: number) {
   return Math.min(width, height) / 600;
 }
@@ -45,6 +46,7 @@ interface MenuButtonProps {
   onClick: () => void;
 }
 
+/** Places an image-backed menu button at the given center in screen coordinates. */
 export function MenuButton({ label, x, y, scale, zIndex, onClick }: MenuButtonProps) {
   return (
     <PixiContainer x={x - 100 * scale} y={y - 50 * scale} scaleX={scale} scaleY={scale} zIndex={zIndex}>
@@ -66,9 +68,14 @@ interface IntroProps {
   onExit: () => void;
 }
 
+/**
+ * Plays the loading splash over the start menu. The component stays mounted
+ * between rounds so returning from the score screen does not replay the splash.
+ */
 export function Intro({ active, ready, progress, width, height, onStart, onExit }: IntroProps) {
   const { textures } = useContext(TextureContext);
   const { frameId, elapsed } = useContext(AnimationContext);
+  // The splash can draw as soon as its own textures are available.
   const hasSplash = ['title', 'progress', 'bar'].every((name) => {
     const texture = textures[name];
     return texture && !Array.isArray(texture);
@@ -87,6 +94,7 @@ export function Intro({ active, ready, progress, width, height, onStart, onExit 
     if (!active || !hasSplash) return;
 
     setAnimation((previous) => {
+      // Map two seconds of animation to the progress percentage without overtaking the loader.
       const proposedTime = Math.min(2000, previous.loadingTime + elapsed);
       const loadingTime = Math.round(proposedTime / 20) <= Math.round(progress)
         ? proposedTime
@@ -106,6 +114,7 @@ export function Intro({ active, ready, progress, width, height, onStart, onExit 
 
   const { loadingTime, fadeFrames, barX, galaxyY } = animation;
   const splashAlpha = 1 - fadeFrames / 20;
+  // Ease the title upward by reducing its movement per frame as the splash fades.
   const titleY = 177 - fadeFrames * (15 - 0.375 * (fadeFrames - 1));
   const scale = menuScale(width, height);
   const controlsSize = Math.max(width, height, 1024 * scale);

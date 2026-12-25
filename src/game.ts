@@ -1,3 +1,4 @@
+/** The final hit transitions from active play through the defeat animation to results. */
 export type Phase = 'intro' | 'playing' | 'defeat' | 'results';
 
 export interface PlayerBounds {
@@ -61,6 +62,10 @@ const EXPLOSION_DURATION_MS = (EXPLOSION_TIMING.emission + EXPLOSION_TIMING.part
 const MAX_POOLED_ENTITIES = 64;
 // Allow the rocket's short exhaust trail to clear the edge after its hull.
 const ROCKET_EXHAUST_LENGTH = 30;
+/**
+ * Projectile collision rectangles in local sprite coordinates. The renderer transforms them
+ * for ImpactContext, and the simulation uses the ship rectangles to center explosions.
+ */
 export const hitBoxes = {
   player: { x: 35, y: 30, width: 50, height: 59 },
   alien: { x: 35, y: 29, width: 70, height: 58 },
@@ -79,6 +84,11 @@ function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(Math.max(minimum, value), maximum);
 }
 
+/**
+ * Owns round state, movement, scoring, and timers. Positions stay in an unscaled horizontal
+ * playfield, and the React scene rotates that playfield for portrait displays.
+ * Losing a life respawns the player within the round until the final life is gone.
+ */
 export class Game {
   phase: Phase = 'intro';
   score = 0;
@@ -118,6 +128,7 @@ export class Game {
     return this.respawn !== undefined && this.respawn.elapsed < RESPAWN_ENTRY_DURATION;
   }
 
+  /** Start a fresh round and make room for the joystick when using touch controls. */
   start(mobile = false): void {
     if (this.phase !== 'intro') return;
 
@@ -131,6 +142,10 @@ export class Game {
     this.scheduleAlienSpawn();
   }
 
+  /**
+   * Update the logical playfield size and its display transform. Discard reports from the
+   * previous layout because ImpactContext measured those overlaps in screen coordinates.
+   */
   resize(width: number, height: number, portrait: boolean, scale = 1): void {
     this.width = width;
     this.height = height;
@@ -143,6 +158,13 @@ export class Game {
     if (this.phase === 'results') this.phase = 'intro';
   }
 
+  /**
+   * Advance movement and effects before the next scene redraw. The defeat phase still runs
+   * this step so the final explosion and remaining actors can animate until results.
+   * @param playerBounds Size in playfield units, including the exhaust when measured.
+   * @param now Current monotonic time in milliseconds, used for the respawn timeline.
+   * @param elapsedMs Frame delta in milliseconds, used for alien travel, effects, and firing difficulty.
+   */
   step(playerBounds: PlayerBounds = PLAYER_SIZE, now = performance.now(), elapsedMs = FRAME_DURATION): void {
     if (this.phase === 'intro' || this.phase === 'results') return;
 
@@ -158,6 +180,7 @@ export class Game {
       const entity = this.entities[index];
       if (entity.kind === 'alien') entity.x -= alienTravel;
       if (entity.kind === 'explosion') {
+        // Match the emitter and particle lifetimes so finished effects leave the scene.
         entity.remainingMs -= elapsedMs;
         if (entity.remainingMs <= 0) this.remove(entity);
       }
@@ -191,6 +214,7 @@ export class Game {
     this.moveY = 0;
   }
 
+  /** Normalize the touch offset so every nonzero deflection moves at the same speed. */
   setJoystick(dx: number, dy: number): void {
     if (this.phase !== 'playing') return;
 
@@ -212,10 +236,13 @@ export class Game {
     this.joystickFireTimer = undefined;
   }
 
+  /**
+   * Queue reports from a target's ImpactContext callback. Group target IDs by source so a
+   * projectile overlapping several objects can resolve against one eligible target.
+   */
   reportImpact(targetId: number, sources: string[]): void {
     if (this.phase === 'intro' || this.phase === 'results') return;
 
-    // The target's ImpactContext callback reports the IDs of sources that hit it.
     for (const source of sources) {
       const sourceId = Number(source);
       if (!Number.isInteger(sourceId)) continue;
@@ -226,6 +253,7 @@ export class Game {
     }
   }
 
+  /** Release round timers, queued impacts, and pooled objects when the scene unmounts. */
   dispose(): void {
     window.clearTimeout(this.alienSpawnTimer);
     window.clearTimeout(this.defeatTimer);
@@ -248,6 +276,7 @@ export class Game {
 
         const moveX = this.joystickMovement?.x ?? this.moveX;
         const moveY = this.joystickMovement?.y ?? this.moveY;
+        // Invert the portrait quarter-turn to keep keyboard and touch movement screen-relative.
         const worldMoveX = this.portrait ? -moveY : moveX;
         const worldMoveY = this.portrait ? moveX : moveY;
         entity.x = clamp(entity.x + worldMoveX, 30, this.width - 30 - playerBounds.width);
@@ -270,6 +299,7 @@ export class Game {
     }
   }
 
+  /** Start steering once the alien enters the playfield and turn inward at the side boundaries. */
   private updateAlien(alien: Alien): void {
     if (alien.x >= this.width) return;
 
@@ -293,7 +323,7 @@ export class Game {
     this.impactTargets.delete(source.id);
     if (this.playerInvulnerable && source.kind === 'player') return;
 
-    // Preserve stage order when more than one target reports the same source.
+    // Choose the first eligible target in entity order, skipping friendly-fire pairs and immune players.
     const target = this.entities.find((entity): entity is CollidableEntity =>
       entity.kind !== 'explosion'
         && targets.has(entity.id)
@@ -345,6 +375,10 @@ export class Game {
     return Math.round((this.height - PLAYER_SIZE.height) / 2);
   }
 
+  /**
+   * Fly the replacement ship in from offscreen. Movement and firing unlock after entry,
+   * and the ship keeps blinking with collision immunity until the full respawn window ends.
+   */
   private advanceRespawn(now: number): void {
     if (!this.respawn) return;
 
@@ -359,6 +393,7 @@ export class Game {
     if (elapsed >= RESPAWN_INVULNERABILITY_DURATION) this.respawn = undefined;
   }
 
+  /** Freeze the score, cancel spawns and firing, and show the final explosion before results. */
   private defeat(): void {
     this.phase = 'defeat';
     this.stopMoving();
@@ -380,10 +415,17 @@ export class Game {
     return ALIEN_GAP_PX / this.scale;
   }
 
+  /** Time for a new hull to move in from offscreen and clear the entry edge by one gap. */
   private get minAlienSpawnDelay(): number {
     return Math.ceil((ALIEN_SPAWN_OFFSET + ALIEN_SIZE.width + this.alienGap) / ALIEN_SPEED);
   }
 
+  /**
+   * Increase spawn frequency as the round progresses. Cap the active ships by how many
+   * hulls and gaps fit along the flight axis, then check whether the entry edge is clear.
+   * @param delay Current interval in the spawn ramp, in milliseconds.
+   * @param wait Actual delay before the next check, which can be a shorter clearance retry.
+   */
   private scheduleAlienSpawn(
     delay = INITIAL_ALIEN_SPAWN_DELAY,
     wait = Math.max(this.minAlienSpawnDelay, delay),
@@ -413,8 +455,8 @@ export class Game {
     return Math.max(ALIEN_EDGE_INSET, this.height - ALIEN_EDGE_INSET - ALIEN_SIZE.height);
   }
 
+  /** Draw an unused band, then pick a random position within it to spread entries across the edge. */
   private takeAlienEntryY(): number {
-    // Use every band in a random order before filling the entry edge again.
     if (this.alienEntryBands.length === 0) {
       for (let band = 0; band < ALIEN_ENTRY_BANDS; band++) this.alienEntryBands.push(band);
     }
@@ -444,6 +486,10 @@ export class Game {
     this.scheduleAlienShot(alien);
   }
 
+  /**
+   * Pick a fresh delay for each shot. Its upper limit falls from 1,000 ms to 400 ms
+   * over three minutes of play, while the 200 ms lower limit stays fixed.
+   */
   private scheduleAlienShot(alien: Alien): void {
     const progress = Math.min(this.alienFireElapsed / ALIEN_SHOT_RAMP_MS, 1);
     const reduction = (ALIEN_INITIAL_MAX_SHOT_DELAY - ALIEN_FINAL_MAX_SHOT_DELAY) * progress;
@@ -451,6 +497,7 @@ export class Game {
     const delay = ALIEN_MIN_SHOT_DELAY + Math.floor(Math.random() * (maxDelay - ALIEN_MIN_SHOT_DELAY + 1));
     const id = alien.id;
     const timer = window.setTimeout(() => {
+      // Only the pending shot for this spawn may fire, even if the ship object was reused.
       if (alien.id !== id || alien.shootTimer !== timer) return;
       this.spawnMissile('torpedo', alien.x - 10, alien.y + ALIEN_SIZE.height / 2 - 10);
       this.scheduleAlienShot(alien);
@@ -488,8 +535,11 @@ export class Game {
     this.recycle(entity);
   }
 
+  /**
+   * Discard impacts queued from the departing object and cancel alien fire before pooling.
+   * Pooled records receive fresh IDs on spawn so delayed callbacks cannot hit a later occupant.
+   */
   private recycle(entity: Entity): void {
-    // IDs follow a spawn, so delayed reports cannot target a recycled object.
     this.impactTargets.delete(entity.id);
     if (entity.kind === 'alien') {
       this.stopAlienFire(entity);

@@ -1,6 +1,7 @@
 import type { ParticleEmitterConfig } from '@mcastiello/pixi-reactive-particles';
 import { EXPLOSION_TIMING } from './game';
 
+/** Configures continuous exhaust at an actor-local nozzle position, with lifetimes in seconds. */
 function thruster(radius: number, lifetime: number, x: number, y: number): ParticleEmitterConfig {
   return {
     alpha: { start: 0.62, end: 0 },
@@ -21,8 +22,10 @@ function thruster(radius: number, lifetime: number, x: number, y: number): Parti
 }
 
 export const shipThruster = thruster(8, 0.25, 60, 59);
+/** Keep this trail within the game's rocket cleanup margin when tuning its speed or lifetime. */
 export const rocketThruster = thruster(1, 0.05, 5, 15);
 
+/** Shares timing with the game so the explosion is removed once its last particles have faded. */
 export const explosion: ParticleEmitterConfig = {
   alpha: { start: 0.8, end: 0.1 },
   scale: { start: 1, end: 0.3 },

@@ -40,6 +40,7 @@ function formatScore(score: number) {
 
 type HudParent = ContextType<typeof ParentContext>['parent'];
 
+/** Anchors lives and points in screen space so the overlay stays upright in portrait play. */
 export function ScoreHud({ width, height, score, lives }: ScoreHudProps & { lives: number }) {
   const [textHeight, setTextHeight] = useState(hudFontSize);
   const scale = menuScale(width, height);
@@ -48,7 +49,7 @@ export function ScoreHud({ width, height, score, lives }: ScoreHudProps & { live
   const spacing = PLAYER_SIZE.height * iconScale + 6;
 
   function measureScore(parent: HudParent) {
-    // PixiText applies its style during the same commit that attaches it.
+    // Measure after PixiText finishes applying its style so the life icons match the text height.
     queueMicrotask(() => {
       const bounds = parent.getChildByLabel('score-hud')?.getLocalBounds();
       if (bounds?.height) setTextHeight(bounds.height);
@@ -89,6 +90,7 @@ export function ScoreHud({ width, height, score, lives }: ScoreHudProps & { live
 
 type GameTexture = ContextType<typeof TextureContext>['textures'][string];
 
+/** Reuses the decoded image or bitmap behind a loaded Pixi texture in Canvas2D. */
 function imageResource(texture?: GameTexture) {
   const image = texture && !Array.isArray(texture) ? texture.source.resource : undefined;
   if (image instanceof HTMLImageElement || (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap)) {
@@ -96,6 +98,7 @@ function imageResource(texture?: GameTexture) {
   }
 }
 
+/** Composes a square PNG from the game artwork and the HUD's zero-padded score. */
 function createScoreCard(score: number, title: CanvasImageSource, galaxy: HTMLImageElement | ImageBitmap): File {
   const size = 1080;
   const canvas = document.createElement('canvas');
@@ -104,6 +107,7 @@ function createScoreCard(score: number, title: CanvasImageSource, galaxy: HTMLIm
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Unable to draw the score card.');
 
+  // Center-crop the galaxy so it fills the square without stretching.
   const crop = Math.min(galaxy.width, galaxy.height);
   context.drawImage(galaxy, (galaxy.width - crop) / 2, (galaxy.height - crop) / 2, crop, crop, 0, 0, size, size);
   context.fillStyle = 'rgba(0, 0, 0, 0.3)';
@@ -124,7 +128,7 @@ function createScoreCard(score: number, title: CanvasImageSource, galaxy: HTMLIm
   context.strokeText(scoreLabel, size / 2, scoreY, titleWidth);
   context.fillText(scoreLabel, size / 2, scoreY, titleWidth);
 
-  // Encode synchronously so native sharing can use the current tap's activation.
+  // Encode synchronously so navigator.share can use the current tap's transient activation.
   const encoded = canvas.toDataURL('image/png').split(',')[1];
   if (!encoded) throw new Error('Unable to encode the score card.');
   const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
@@ -138,6 +142,7 @@ interface ShareButtonProps {
   scale: number;
 }
 
+/** Sends the score card and game link through the browser's native share dialog. */
 function ShareButton({ score, x, y, scale }: ShareButtonProps) {
   const { textures } = useContext(TextureContext);
   const [notice, setNotice] = useState('');
@@ -158,6 +163,7 @@ function ShareButton({ score, x, y, scale }: ShareButtonProps) {
       if (!title || !galaxy) throw new Error('Score card artwork is unavailable.');
 
       const files = [createScoreCard(score, title, galaxy)];
+      // A browser can offer text sharing while rejecting image attachments.
       if (!navigator.canShare({ files })) {
         setNotice(unsupported);
         return;
@@ -200,11 +206,13 @@ interface ScoreScreenProps extends ScoreHudProps {
   onExit: () => void;
 }
 
+/** Shows the final score and round-ending actions in a screen-space overlay. */
 export function ScoreScreen({ width, height, score, onBack, onExit }: ScoreScreenProps) {
   const scale = menuScale(width, height);
   const centerX = width / 2;
   const buttonOffset = 112 * scale;
   const buttonY = height - 65 * scale;
+  // Lift the score to leave room for both action rows across aspect ratios.
   const scoreY = height / 2 - 40 * scale;
 
   return (

@@ -43,6 +43,7 @@ const pausedAnimation = {
   history: [],
 };
 
+/** Supplies the shared frame clock to active emitters and freezes inactive ones in place. */
 export function ParticleAnimation({ active, children }: { active: boolean; children: ReactNode }) {
   const animation = useContext(AnimationContext);
   return (
@@ -56,6 +57,7 @@ function isParticleBatch(batch: PlayerContainer): batch is PlayerContainer & { p
   return 'particleChildren' in batch && Array.isArray(batch.particleChildren);
 }
 
+/** Measures the hull and exhaust in ship-local units for the player's movement limits. */
 export function playerBounds(ship: PlayerContainer | null): PlayerBounds {
   if (!ship) return PLAYER_SIZE;
 
@@ -73,6 +75,7 @@ export function playerBounds(ship: PlayerContainer | null): PlayerBounds {
       for (const particle of batch.particleChildren) {
         const halfWidth = particle.texture.orig.width * particle.scaleX / 2;
         const halfHeight = particle.texture.orig.height * particle.scaleY / 2;
+        // Project the rotated particle's half-width and half-height onto the ship's axes.
         const cos = Math.abs(Math.cos(particle.rotation));
         const sin = Math.abs(Math.sin(particle.rotation));
         const extentX = halfWidth * cos + halfHeight * sin;
@@ -95,10 +98,19 @@ interface PlayfieldProps {
   viewport: Viewport;
 }
 
+/**
+ * Renders the game's active entities and scrolling background as Pixi scene nodes.
+ * Each spawn has a unique ID, so retiring an entity unmounts its visuals and collision
+ * registrations even when the game later reuses the underlying object.
+ *
+ * The simulation keeps positive X as the flight direction. In portrait, the playfield
+ * rotates and shifts as a unit so positive X points toward the top of the screen.
+ */
 export function Playfield({ game, ship, viewport }: PlayfieldProps) {
   const { phase, player, playerAlpha, entities, background } = game;
   const { width, height, portrait, scale } = viewport;
   const playing = phase === 'playing';
+  // Remount collision components when their registered geometry needs a new viewport transform.
   const impactLayout = `${width}:${height}:${scale}:${portrait}`;
 
   return (
@@ -167,8 +179,12 @@ function Actor({ entity, game, viewport, impactLayout }: ActorProps) {
   );
 }
 
+/**
+ * Converts a ship-local hitbox to pixel offsets from the sprite's transformed bounds.
+ * After a portrait quarter turn, the sprite's right edge becomes its top edge, so
+ * the vertical offset is measured from that edge to the right side of the hitbox.
+ */
 function screenImpactArea(box: Area, width: number, portrait: boolean, scale: number): Area {
-  // ImpactContext offsets are measured from the sprite's transformed bounds.
   return portrait
     ? {
         x: box.y * scale,
@@ -185,6 +201,14 @@ interface ShipContactProps {
   viewport: Viewport;
 }
 
+/**
+ * Registers a wider area for ramming. Matching area dimensions let ImpactContext's
+ * corner checks catch hull overlaps. Each contact class accepts only the opposite
+ * ship type. The alien reports its own spawn ID as the source of the impact.
+ *
+ * The alpha-zero sprite supplies texture bounds as soon as it attaches, even for a
+ * stationary ship. Both contact areas are inactive during player respawn immunity.
+ */
 function ShipContact({ game, entity, viewport }: ShipContactProps) {
   const { id, kind } = entity;
   const { portrait, scale } = viewport;
@@ -213,6 +237,11 @@ function ShipContact({ game, entity, viewport }: ShipContactProps) {
   );
 }
 
+/**
+ * Draws the sprite and registers its smaller collision box after attachment. The
+ * spawn ID is the collision class so the game can resolve reports against live
+ * entities. The player's box stays out of the registry during respawn immunity.
+ */
 function Hull({ game, entity, viewport }: { game: Game; entity: CollidableEntity; viewport: Viewport }) {
   const { id, kind } = entity;
   const { portrait, scale } = viewport;
