@@ -2,7 +2,18 @@ import { AnimationContext, PixiContainer, PixiSprite, PixiTilingSprite, type Are
 import { PixiParticles } from '@mcastiello/pixi-reactive-particles';
 import { useCallback, useContext, useMemo, useState, type ContextType, type ReactNode, type RefObject } from 'react';
 import { explosion, rocketThruster, shipThruster } from './effects';
-import { ALIEN_SIZE, hitBoxes, PLAYER_SIZE, type CollidableEntity, type Entity, type Game, type PlayerBounds } from './game';
+import {
+  ALIEN_SIZE,
+  ASTEROID_CRACK_HITS,
+  ASTEROID_SIZE,
+  hitBoxes,
+  PLAYER_SIZE,
+  type Asteroid,
+  type CollidableEntity,
+  type Entity,
+  type Game,
+  type PlayerBounds,
+} from './game';
 
 export type PlayerContainer = ContextType<typeof ParentContext>['parent'];
 
@@ -32,6 +43,7 @@ const shipContactClasses = { player: 'player-hull', alien: 'alien-hull' };
 const shipContactFilters = { player: [shipContactClasses.alien], alien: [shipContactClasses.player] };
 const shipContactWidth = 108;
 const shipContactHeight = 84;
+const asteroidContactInset = 12;
 
 const pausedAnimation = {
   frameId: 0,
@@ -170,14 +182,67 @@ interface ActorProps {
 function Actor({ entity, game, viewport, impactLayout }: ActorProps) {
   const { kind, id, x, y } = entity;
   return (
-    <PixiContainer x={x} y={y} name={kind} zIndex={id + 3}>
+    <PixiContainer x={x} y={y} name={kind} zIndex={kind === 'asteroid' ? Number.MAX_SAFE_INTEGER : id + 3}>
       {kind === 'rocket' && <PixiParticles textures="particle" config={rocketThruster} zIndex={0} />}
-      {kind !== 'explosion' && <Hull key={impactLayout} game={game} entity={entity} viewport={viewport} />}
+      {kind !== 'asteroid' && kind !== 'explosion' && (
+        <Hull key={impactLayout} game={game} entity={entity} viewport={viewport} />
+      )}
+      {kind === 'asteroid' && <AsteroidSprites key={impactLayout} game={game} asteroid={entity} viewport={viewport} />}
       {kind === 'alien' && game.phase === 'playing' && !game.playerInvulnerable && (
         <ShipContact key={`contact:${impactLayout}`} game={game} entity={entity} viewport={viewport} />
       )}
       {kind === 'explosion' && <PixiParticles textures="particle" config={explosion} />}
     </PixiContainer>
+  );
+}
+
+interface AsteroidSpritesProps {
+  game: Game;
+  asteroid: Asteroid;
+  viewport: Viewport;
+}
+
+function AsteroidSprites({ game, asteroid, viewport }: AsteroidSpritesProps) {
+  const { id, hits, flashFrames, rotation } = asteroid;
+  const { scale } = viewport;
+  const playerId = game.player.id;
+  const [attached, setAttached] = useState(false);
+  const impactArea = useMemo(() => {
+    const inset = asteroidContactInset * scale;
+    const diameter = (ASTEROID_SIZE - 2 * asteroidContactInset) * scale;
+    return { x: inset, y: inset, width: diameter, height: diameter };
+  }, [scale]);
+  const reportImpact = useCallback((sources: string[]) => {
+    // The wider player hull uses a named class. Report it with the player's spawn ID.
+    game.reportImpact(id, sources.map((source) => source === shipContactClasses.player ? String(playerId) : source));
+  }, [game, id, playerId]);
+
+  return (
+    <>
+      <PixiSprite
+        texture={hits >= ASTEROID_CRACK_HITS ? 'asteroid-cracked' : 'asteroid'}
+        width={ASTEROID_SIZE}
+        height={ASTEROID_SIZE}
+        anchorX={0.5}
+        anchorY={0.5}
+        rotation={rotation}
+        tint={flashFrames > 0 ? 0xff4242 : 0xffffff}
+      />
+      {/* Keep the collision area centered and steady as the visible artwork spins. */}
+      <PixiSprite
+        texture="asteroid"
+        width={ASTEROID_SIZE}
+        height={ASTEROID_SIZE}
+        anchorX={0.5}
+        anchorY={0.5}
+        alpha={0}
+        onAdded={() => setAttached(true)}
+        impactArea={attached ? impactArea : undefined}
+        impactClassName={String(id)}
+        detectImpacts={attached}
+        onImpact={reportImpact}
+      />
+    </>
   );
 }
 
@@ -246,7 +311,7 @@ function ShipContact({ game, entity, viewport }: ShipContactProps) {
  * spawn ID is the collision class so the game can resolve reports against live
  * entities. The player's box stays out of the registry during respawn immunity.
  */
-function Hull({ game, entity, viewport }: { game: Game; entity: CollidableEntity; viewport: Viewport }) {
+function Hull({ game, entity, viewport }: { game: Game; entity: Exclude<CollidableEntity, Asteroid>; viewport: Viewport }) {
   const { id, kind } = entity;
   const { portrait, scale } = viewport;
   const [attached, setAttached] = useState(false);

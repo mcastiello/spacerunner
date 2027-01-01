@@ -27,13 +27,25 @@ interface Alien extends EntityPosition {
   shootTimer?: number;
 }
 
-export type CollidableEntity = Player | Alien | Missile;
+/** Asteroids use their center for movement, rotation, and the explosion origin. */
+export interface Asteroid extends EntityPosition {
+  kind: 'asteroid';
+  rotation: number;
+  hits: number;
+  flashFrames: number;
+  startX: number;
+}
+
+type ShipOrMissile = Player | Alien | Missile;
+export type CollidableEntity = ShipOrMissile | Asteroid;
 export type Entity = CollidableEntity | Explosion;
 
 type Control = 'ArrowLeft' | 'ArrowUp' | 'ArrowRight' | 'ArrowDown' | ' ';
 
 export const PLAYER_SIZE: Readonly<PlayerBounds> = { width: 140, height: 118 };
 export const ALIEN_SIZE: Readonly<PlayerBounds> = { width: 140, height: 115 };
+export const ASTEROID_SIZE = 144;
+export const ASTEROID_CRACK_HITS = 6;
 export const EXPLOSION_TIMING = { emission: 0.3, particles: 0.8 } as const;
 export const PLAYER_START_X = 30;
 export const MOBILE_JOYSTICK_RADIUS = PLAYER_SIZE.width;
@@ -58,6 +70,12 @@ const ALIEN_MIN_SHOT_DELAY = 200;
 const ALIEN_INITIAL_MAX_SHOT_DELAY = 1000;
 const ALIEN_FINAL_MAX_SHOT_DELAY = 400;
 const ALIEN_SHOT_RAMP_MS = 180_000;
+const ASTEROID_RADIUS = ASTEROID_SIZE / 2;
+const ASTEROID_MIN_SPAWN_DELAY = 60_000;
+const ASTEROID_MAX_SPAWN_DELAY = 90_000;
+const ASTEROID_HITS_TO_DESTROY = 10;
+const ASTEROID_FLASH_FRAMES = 2;
+const ASTEROID_SCORE = 100;
 const EXPLOSION_DURATION_MS = (EXPLOSION_TIMING.emission + EXPLOSION_TIMING.particles) * 1000;
 const MAX_POOLED_ENTITIES = 64;
 // Allow the rocket's short exhaust trail to clear the edge after its hull.
@@ -78,7 +96,7 @@ const friendlyMissilePairs = {
   torpedo: 'alien',
   player: 'rocket',
   rocket: 'player',
-} satisfies Record<CollidableEntity['kind'], CollidableEntity['kind']>;
+} satisfies Record<ShipOrMissile['kind'], ShipOrMissile['kind']>;
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(Math.max(minimum, value), maximum);
@@ -114,6 +132,8 @@ export class Game {
   private respawn?: { startedAt: number; elapsed: number };
   private alienSpawnTimer?: number;
   private alienFireElapsed = 0;
+  private asteroid?: Asteroid;
+  private asteroidSpawnIn = 0;
   private defeatTimer?: number;
 
   get playerAlpha(): number {
@@ -138,6 +158,7 @@ export class Game {
     this.alienFireElapsed = 0;
     this.playerStartX = mobile ? MOBILE_PLAYER_START_X : PLAYER_START_X;
     this.phase = 'playing';
+    this.asteroidSpawnIn = this.randomAsteroidDelay();
     this.placePlayer(this.playerStartX);
     this.scheduleAlienSpawn();
   }
@@ -175,7 +196,9 @@ export class Game {
     this.background.fastStars -= 15;
 
     // Advance all alien hulls together so an impact cannot interrupt their spacing.
-    const alienTravel = ALIEN_SPEED * Math.min(elapsedMs, MAX_ALIEN_STEP_MS);
+    const movementMs = Math.min(elapsedMs, MAX_ALIEN_STEP_MS);
+    const alienTravel = ALIEN_SPEED * movementMs;
+    if (this.asteroid) this.advanceAsteroid(this.asteroid, alienTravel / 4);
     for (let index = this.entities.length - 1; index >= 0; index--) {
       const entity = this.entities[index];
       if (entity.kind === 'alien') entity.x -= alienTravel;
@@ -191,9 +214,20 @@ export class Game {
       this.update(entity, playerBounds);
       this.resolveImpact(entity, now);
     }
-    // Removing an entity during a pass can defer the next source until the following frame.
-    for (const sourceId of this.impactTargets.keys()) {
-      if (!this.entities.some((entity) => entity.id === sourceId)) this.impactTargets.delete(sourceId);
+    // Resolving a hit can shift the next source in the entity list. Process any
+    // remaining asteroid hits so adjacent rockets can both count in this frame.
+    for (const [sourceId, targets] of this.impactTargets) {
+      const source = this.entities.find((entity) => entity.id === sourceId);
+      if (!source) this.impactTargets.delete(sourceId);
+      else if ((source.kind === 'rocket' || source.kind === 'player') && this.asteroid && targets.has(this.asteroid.id)) {
+        this.resolveImpact(source, now);
+      }
+    }
+
+    if (this.phase === 'playing') {
+      // Keep the spawn cadence on the round clock even when movement is capped.
+      this.asteroidSpawnIn = Math.max(0, this.asteroidSpawnIn - elapsedMs);
+      if (!this.asteroid && this.asteroidSpawnIn === 0) this.spawnAsteroid();
     }
   }
 
@@ -247,9 +281,14 @@ export class Game {
       const sourceId = Number(source);
       if (!Number.isInteger(sourceId)) continue;
 
-      const targets = this.impactTargets.get(sourceId) ?? new Set<number>();
-      targets.add(targetId);
-      this.impactTargets.set(sourceId, targets);
+      // Both sprites can report the same overlap. Key asteroid hits by the
+      // incoming rocket or player so each can damage the asteroid only once.
+      const asteroidIsSource = sourceId === this.asteroid?.id;
+      const movingSourceId = asteroidIsSource ? targetId : sourceId;
+      const hitTargetId = asteroidIsSource ? sourceId : targetId;
+      const targets = this.impactTargets.get(movingSourceId) ?? new Set<number>();
+      targets.add(hitTargetId);
+      this.impactTargets.set(movingSourceId, targets);
     }
   }
 
@@ -294,6 +333,7 @@ export class Game {
         entity.x -= 15;
         if (entity.x + hitBoxes.torpedo.width <= 0) this.remove(entity);
         break;
+      case 'asteroid':
       case 'explosion':
         break;
     }
@@ -319,7 +359,7 @@ export class Game {
 
   private resolveImpact(source: Entity, now: number): void {
     const targets = this.impactTargets.get(source.id);
-    if (!targets || source.kind === 'explosion') return;
+    if (!targets || source.kind === 'asteroid' || source.kind === 'explosion') return;
     this.impactTargets.delete(source.id);
     if (this.playerInvulnerable && source.kind === 'player') return;
 
@@ -327,10 +367,19 @@ export class Game {
     const target = this.entities.find((entity): entity is CollidableEntity =>
       entity.kind !== 'explosion'
         && targets.has(entity.id)
-        && entity.kind !== friendlyMissilePairs[source.kind]
+        && (entity.kind === 'asteroid'
+          ? source.kind === 'rocket' || source.kind === 'player'
+          : entity.kind !== friendlyMissilePairs[source.kind])
         && !(this.playerInvulnerable && entity.kind === 'player'),
     );
     if (!target) return;
+
+    if (target.kind === 'asteroid') {
+      // Award a lethal ram before the player's impact can freeze the final score.
+      this.damageAsteroid(target, source.kind === 'player' ? 3 : 1);
+      this.impact(source, now);
+      return;
+    }
 
     if (this.phase === 'playing' && (source.kind === 'rocket' || target.kind === 'rocket')) {
       const destroyed = source.kind === 'rocket' ? target : source;
@@ -342,16 +391,10 @@ export class Game {
     this.impact(source, now);
   }
 
-  private impact(entity: CollidableEntity, now: number): void {
+  private impact(entity: ShipOrMissile, now: number): void {
     if (entity.kind === 'player' || entity.kind === 'alien') {
       const box = hitBoxes[entity.kind];
-      this.entities.push({
-        kind: 'explosion',
-        id: this.nextId++,
-        x: entity.x + box.x + box.width / 2,
-        y: entity.y + box.y + box.height / 2,
-        remainingMs: EXPLOSION_DURATION_MS,
-      });
+      this.spawnExplosion(entity.x + box.x + box.width / 2, entity.y + box.y + box.height / 2);
     }
 
     this.remove(entity);
@@ -364,6 +407,52 @@ export class Game {
       this.respawn = { startedAt: now, elapsed: 0 };
       this.placePlayer(-PLAYER_SIZE.width);
     }
+  }
+
+  private spawnExplosion(x: number, y: number): void {
+    this.entities.push({ kind: 'explosion', id: this.nextId++, x, y, remainingMs: EXPLOSION_DURATION_MS });
+  }
+
+  private randomAsteroidDelay(): number {
+    return ASTEROID_MIN_SPAWN_DELAY
+      + Math.round(Math.random() * (ASTEROID_MAX_SPAWN_DELAY - ASTEROID_MIN_SPAWN_DELAY));
+  }
+
+  private spawnAsteroid(): void {
+    const inset = ASTEROID_RADIUS + ALIEN_EDGE_INSET;
+    const startX = this.width + ASTEROID_RADIUS;
+    const asteroid: Asteroid = {
+      kind: 'asteroid',
+      id: this.nextId++,
+      x: startX,
+      y: inset + Math.random() * Math.max(0, this.height - 2 * inset),
+      rotation: 0,
+      hits: 0,
+      flashFrames: 0,
+      startX,
+    };
+
+    this.asteroid = asteroid;
+    this.asteroidSpawnIn = this.randomAsteroidDelay();
+    this.entities.push(asteroid);
+  }
+
+  /** Tie the turn to distance from entry so frame-rate changes preserve one full rotation. */
+  private advanceAsteroid(asteroid: Asteroid, travel: number): void {
+    asteroid.x = Math.max(-ASTEROID_RADIUS, asteroid.x - travel);
+    asteroid.rotation = 2 * Math.PI * (asteroid.startX - asteroid.x) / (asteroid.startX + ASTEROID_RADIUS);
+    asteroid.flashFrames = Math.max(0, asteroid.flashFrames - 1);
+    if (asteroid.x === -ASTEROID_RADIUS) this.remove(asteroid);
+  }
+
+  private damageAsteroid(asteroid: Asteroid, hits: number): void {
+    asteroid.hits += hits;
+    asteroid.flashFrames = ASTEROID_FLASH_FRAMES;
+    if (asteroid.hits < ASTEROID_HITS_TO_DESTROY) return;
+
+    if (this.phase === 'playing') this.score += ASTEROID_SCORE;
+    this.spawnExplosion(asteroid.x, asteroid.y);
+    this.remove(asteroid);
   }
 
   private placePlayer(x: number): void {
@@ -541,7 +630,9 @@ export class Game {
    */
   private recycle(entity: Entity): void {
     this.impactTargets.delete(entity.id);
-    if (entity.kind === 'alien') {
+    if (entity.kind === 'asteroid') {
+      this.asteroid = undefined;
+    } else if (entity.kind === 'alien') {
       this.stopAlienFire(entity);
       if (this.availableAliens.length < MAX_POOLED_ENTITIES) this.availableAliens.push(entity);
     } else if (entity.kind === 'rocket' || entity.kind === 'torpedo') {

@@ -12,6 +12,7 @@ import { ShipControls } from './ship-controls';
 const assetNames = [
   'title', 'progress', 'bar', 'button', 'controls', 'enemy-missile', 'enemy-ship',
   'fast-stars', 'fire', 'galaxy', 'large-missile', 'particle', 'slow-stars', 'spaceship',
+  'asteroid', 'asteroid-cracked',
 ];
 
 const textures = Object.fromEntries(assetNames.map((name) => [name, `./assets/${name}.png`]));
