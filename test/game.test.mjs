@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ALIEN_SIZE, ASTEROID_SIZE, Game, MOBILE_JOYSTICK_INSET, MOBILE_JOYSTICK_RADIUS, PLAYER_SIZE } from '../src/game.ts';
+import { ALIEN_SIZE, ASTEROID_CRACK_HITS, ASTEROID_SIZE, Game, MOBILE_JOYSTICK_INSET, MOBILE_JOYSTICK_RADIUS, PLAYER_SIZE } from '../src/game.ts';
 
 function createGame(t, { width = 800, height = 600, portrait = false, mobile = false, scale = 1 } = {}) {
   const intervals = new Map();
@@ -717,14 +717,14 @@ test('asteroids spawn within the round, cross in a straight line, and complete o
   t.mock.method(Math, 'random', () => 0.5);
   const { game } = createGame(t, { portrait: true });
   const radius = ASTEROID_SIZE / 2;
-  const speed = 0.075;
+  const speed = 0.1;
   const travel = 800 + ASTEROID_SIZE;
   const transit = travel / speed;
   const asteroidInPlay = () => game.entities.find((entity) => entity.kind === 'asteroid');
 
-  advanceGame(game, 74_999);
+  advanceGame(game, 37_499);
   assert.equal(asteroidInPlay(), undefined);
-  game.step(undefined, 75_000, 1);
+  game.step(undefined, 37_500, 1);
   const asteroid = asteroidInPlay();
   assert.ok(asteroid);
   assert.equal(asteroid.x, 800 + radius);
@@ -732,16 +732,16 @@ test('asteroids spawn within the round, cross in a straight line, and complete o
   assert.ok(asteroid.y >= radius && asteroid.y <= 600 - radius);
 
   const startingY = asteroid.y;
-  advanceGame(game, 4_000, 75_000);
+  advanceGame(game, 4_000, 37_500);
   assert.ok(Math.abs(asteroid.x - (800 + radius - speed * 4_000)) < 1e-6);
   assert.equal(asteroid.y, startingY);
   assert.ok(Math.abs(asteroid.rotation - 2 * Math.PI * speed * 4_000 / travel) < 1e-6);
 
-  advanceGame(game, transit - 4_001, 79_000);
+  advanceGame(game, transit - 4_001, 41_500);
   assert.equal(asteroidInPlay(), asteroid);
   assert.ok(asteroid.x > -radius);
   assert.ok(asteroid.rotation > 2 * Math.PI - 0.001);
-  game.step(undefined, 75_000 + transit + 1, 2);
+  game.step(undefined, 37_500 + transit + 1, 2);
   assert.equal(asteroidInPlay(), undefined);
 });
 
@@ -751,48 +751,53 @@ test('asteroid spawn intervals are counted from the previous spawn', (t) => {
   const { game } = createGame(t);
   const asteroidInPlay = () => game.entities.find((entity) => entity.kind === 'asteroid');
 
-  advanceGame(game, 89_999);
+  advanceGame(game, 44_999);
   assert.equal(asteroidInPlay(), undefined);
   random = 0;
-  game.step(undefined, 90_000, 1);
+  game.step(undefined, 45_000, 1);
   const first = asteroidInPlay();
   assert.ok(first);
 
-  advanceGame(game, 59_999, 90_000);
+  advanceGame(game, 29_999, 45_000);
   assert.equal(asteroidInPlay(), undefined);
-  game.step(undefined, 150_000, 1);
+  game.step(undefined, 75_000, 1);
   const next = asteroidInPlay();
   assert.ok(next);
   assert.notEqual(next.id, first.id);
 });
 
 function spawnFirstAsteroid(game) {
-  advanceGame(game, 60_000);
+  advanceGame(game, 30_000);
   const asteroid = game.entities.find((entity) => entity.kind === 'asteroid');
   assert.ok(asteroid);
   return asteroid;
 }
 
-test('ten rocket hits destroy an asteroid and award 100 points, with two flash frames per hit', (t) => {
+function asteroidRocket(game) {
+  let rocket = game.entities.find((entity) => entity.kind === 'rocket');
+  if (!rocket) {
+    game.pressControl(' ');
+    rocket = game.entities.find((entity) => entity.kind === 'rocket');
+  }
+  assert.ok(rocket);
+  return rocket;
+}
+
+test('twenty rocket hits destroy an asteroid and award 100 points, with two flash frames per hit', (t) => {
   t.mock.method(Math, 'random', () => 0);
   const { game } = createGame(t);
   const asteroid = spawnFirstAsteroid(game);
 
-  for (let hit = 1; hit <= 10; hit++) {
-    let rocket = game.entities.find((entity) => entity.kind === 'rocket');
-    if (!rocket) {
-      game.pressControl(' ');
-      rocket = game.entities.find((entity) => entity.kind === 'rocket');
-    }
-    assert.ok(rocket);
-
+  assert.equal(ASTEROID_CRACK_HITS, 12);
+  for (let hit = 1; hit <= 20; hit++) {
+    const rocket = asteroidRocket(game);
     reportImpact(game, rocket, asteroid);
     reportImpact(game, asteroid, rocket);
-    const now = 60_000 + hit * 3;
+    const now = 30_000 + hit * 3;
     game.step(undefined, now, 0);
 
     assert.ok(!game.entities.includes(rocket));
-    if (hit < 10) {
+    if (hit < 20) {
       assert.equal(asteroid.hits, hit);
       assert.ok(game.entities.includes(asteroid));
       assert.equal(game.score, 0);
@@ -827,7 +832,7 @@ test('an asteroid ignores aliens and enemy torpedoes in both impact directions',
     reportImpact(game, enemy, asteroid);
     reportImpact(game, asteroid, enemy);
   }
-  game.step(undefined, 60_000, 0);
+  game.step(undefined, 30_000, 0);
 
   assert.deepEqual(game.entities, [game.player, asteroid, shooter, torpedo]);
   assert.equal(asteroid.hits, 0);
@@ -839,11 +844,11 @@ test('ramming an asteroid deals three hits, respects immunity, and can score on 
   t.mock.method(Math, 'random', () => 0);
   const { game, runNextTimeout } = createGame(t);
   const asteroid = spawnFirstAsteroid(game);
-  game.pressControl(' ');
-  const rocket = game.entities.find((entity) => entity.kind === 'rocket');
-  reportImpact(game, rocket, asteroid);
-  game.step(undefined, 60_000, 0);
-  assert.equal(asteroid.hits, 1);
+  for (let hit = 1; hit <= 11; hit++) {
+    reportImpact(game, asteroidRocket(game), asteroid);
+    game.step(undefined, 30_000 + hit, 0);
+  }
+  assert.equal(asteroid.hits, 11);
 
   function ram(now) {
     reportImpact(game, asteroid, game.player);
@@ -851,22 +856,23 @@ test('ramming an asteroid deals three hits, respects immunity, and can score on 
     game.step(undefined, now, 0);
   }
 
-  ram(60_100);
-  assert.equal(asteroid.hits, 4);
+  ram(30_100);
+  assert.equal(asteroid.hits, 14);
   assert.equal(game.lives, 2);
   assert.equal(game.phase, 'playing');
   assert.ok(game.playerInvulnerable);
 
-  ram(65_099);
-  assert.equal(asteroid.hits, 4);
+  ram(35_099);
+  assert.equal(asteroid.hits, 14);
   assert.equal(game.lives, 2);
 
-  ram(65_100);
-  assert.equal(asteroid.hits, 7);
+  ram(35_100);
+  assert.equal(asteroid.hits, 17);
   assert.equal(game.lives, 1);
   assert.equal(game.score, 0);
 
-  ram(70_100);
+  ram(40_100);
+  assert.equal(asteroid.hits, 20);
   assert.equal(game.lives, 0);
   assert.equal(game.phase, 'defeat');
   assert.ok(!game.entities.includes(asteroid));
@@ -883,10 +889,10 @@ test('a due asteroid waits for the current asteroid to leave the screen', (t) =>
   const first = spawnFirstAsteroid(game);
   const asteroidsInPlay = () => game.entities.filter((entity) => entity.kind === 'asteroid');
 
-  advanceGame(game, 60_000, 60_000);
+  advanceGame(game, 30_000, 30_000);
   assert.deepEqual(asteroidsInPlay(), [first]);
 
-  advanceGame(game, 22_000, 120_000);
+  advanceGame(game, 32_000, 60_000);
   const [next] = asteroidsInPlay();
   assert.ok(next);
   assert.notEqual(next.id, first.id);
@@ -903,7 +909,7 @@ test('both rockets in a volley can hit the same asteroid in one step', (t) => {
 
   game.reportImpact(asteroid.id, rockets.map((rocket) => String(rocket.id)));
   for (const rocket of rockets) reportImpact(game, asteroid, rocket);
-  game.step(undefined, 60_001, 0);
+  game.step(undefined, 30_001, 0);
 
   assert.deepEqual(game.entities, [game.player, asteroid]);
   assert.equal(asteroid.hits, 2);

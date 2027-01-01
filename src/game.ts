@@ -45,7 +45,7 @@ type Control = 'ArrowLeft' | 'ArrowUp' | 'ArrowRight' | 'ArrowDown' | ' ';
 export const PLAYER_SIZE: Readonly<PlayerBounds> = { width: 140, height: 118 };
 export const ALIEN_SIZE: Readonly<PlayerBounds> = { width: 140, height: 115 };
 export const ASTEROID_SIZE = 144;
-export const ASTEROID_CRACK_HITS = 6;
+export const ASTEROID_CRACK_HITS = 12;
 export const EXPLOSION_TIMING = { emission: 0.3, particles: 0.8 } as const;
 export const PLAYER_START_X = 30;
 export const MOBILE_JOYSTICK_RADIUS = PLAYER_SIZE.width;
@@ -71,9 +71,9 @@ const ALIEN_INITIAL_MAX_SHOT_DELAY = 1000;
 const ALIEN_FINAL_MAX_SHOT_DELAY = 400;
 const ALIEN_SHOT_RAMP_MS = 180_000;
 const ASTEROID_RADIUS = ASTEROID_SIZE / 2;
-const ASTEROID_MIN_SPAWN_DELAY = 60_000;
-const ASTEROID_MAX_SPAWN_DELAY = 90_000;
-const ASTEROID_HITS_TO_DESTROY = 10;
+const ASTEROID_MIN_SPAWN_DELAY = 30_000;
+const ASTEROID_MAX_SPAWN_DELAY = 45_000;
+const ASTEROID_HITS_TO_DESTROY = 20;
 const ASTEROID_FLASH_FRAMES = 2;
 const ASTEROID_SCORE = 100;
 const EXPLOSION_DURATION_MS = (EXPLOSION_TIMING.emission + EXPLOSION_TIMING.particles) * 1000;
@@ -198,7 +198,7 @@ export class Game {
     // Advance all alien hulls together so an impact cannot interrupt their spacing.
     const movementMs = Math.min(elapsedMs, MAX_ALIEN_STEP_MS);
     const alienTravel = ALIEN_SPEED * movementMs;
-    if (this.asteroid) this.advanceAsteroid(this.asteroid, alienTravel / 4);
+    if (this.asteroid) this.advanceAsteroid(this.asteroid, alienTravel / 3);
     for (let index = this.entities.length - 1; index >= 0; index--) {
       const entity = this.entities[index];
       if (entity.kind === 'alien') entity.x -= alienTravel;
