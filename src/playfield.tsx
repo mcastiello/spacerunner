@@ -1,4 +1,4 @@
-import { AnimationContext, PixiContainer, PixiSprite, PixiTilingSprite, type Area, type ParentContext } from '@mcastiello/pixi-reactive';
+import { AnimationContext, BlendModes, PixiContainer, PixiSprite, PixiTilingSprite, type Area, type ParentContext } from '@mcastiello/pixi-reactive';
 import { PixiParticles } from '@mcastiello/pixi-reactive-particles';
 import { useCallback, useContext, useMemo, useState, type ContextType, type ReactNode, type RefObject } from 'react';
 import { explosion, lifePickupGlow, rocketThruster, shipThruster } from './effects';
@@ -46,6 +46,8 @@ const shipContactWidth = 108;
 const shipContactHeight = 84;
 const asteroidContactInset = 12;
 const lifePickupClassPrefix = 'life-pickup:';
+const lifePulsePeriodMs = 2500;
+const maxLifeHaloDiameter = 96;
 
 const pausedAnimation = {
   frameId: 0,
@@ -215,11 +217,31 @@ interface LifePickupActorProps {
 
 function LifePickupActor({ pickup, height, portrait }: LifePickupActorProps) {
   const [attached, setAttached] = useState(false);
+  const [pulseStartedAt] = useState(() => performance.now());
   const iconScale = height / PLAYER_SIZE.width;
+  // Keep the pulse smooth across frame rates without a separate animation loop.
+  const angle = (performance.now() - pulseStartedAt) * 2 * Math.PI / lifePulsePeriodMs;
+  const pulse = (1 - Math.cos(angle)) / 2;
+  const green = Math.round(248 - 40 * pulse);
+  const blue = Math.round(220 - 128 * pulse);
+  const tint = 0xff0000 | (green << 8) | blue;
+  const haloDiameter = Math.min(height * 2, maxLifeHaloDiameter);
 
   return (
     <PixiContainer x={pickup.x} y={pickup.y} name="life" zIndex={pickup.id + 3}>
-      <PixiParticles textures="particle" config={lifePickupGlow} zIndex={0} />
+      <PixiSprite
+        name="life-halo"
+        texture="particle"
+        anchorX={0.5}
+        anchorY={0.5}
+        width={haloDiameter}
+        height={haloDiameter}
+        tint={0xffbb28}
+        alpha={0.52 + 0.22 * pulse}
+        blendMode={BlendModes.Add}
+        zIndex={0}
+      />
+      <PixiParticles textures="particle" config={lifePickupGlow} zIndex={1} />
       <PixiSprite
         texture="spaceship"
         anchorX={0.5}
@@ -227,7 +249,8 @@ function LifePickupActor({ pickup, height, portrait }: LifePickupActorProps) {
         scaleX={iconScale}
         scaleY={iconScale}
         rotation={portrait ? 0 : -Math.PI / 2}
-        zIndex={1}
+        tint={tint}
+        zIndex={2}
         onAdded={() => setAttached(true)}
         impactClassName={`${lifePickupClassPrefix}${pickup.id}`}
         detectImpacts={attached}

@@ -57,7 +57,7 @@ const MOBILE_PLAYER_START_X = MOBILE_JOYSTICK_INSET + MOBILE_JOYSTICK_RADIUS + 2
 const PLAYER_SPEED = 5;
 const STARTING_LIVES = 3;
 const MAX_LIVES = 5;
-const LIFE_DROP_CHANCE = 0.25;
+const LIFE_DROP_CHANCE = 0.33;
 // Allow the pickup's gold trail to clear the edge before removing its emitter.
 const LIFE_PICKUP_EXIT_MARGIN = 64;
 const RESPAWN_ENTRY_DURATION = 600;

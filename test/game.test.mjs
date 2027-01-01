@@ -935,7 +935,7 @@ test('a life drops at the asteroid explosion center and travels offscreen at ast
   const { game } = createGame(t);
   const asteroid = spawnFirstAsteroid(game);
   asteroid.x = 500;
-  roll = 0.249999;
+  roll = 0.329999;
   destroyAsteroid(game, asteroid);
 
   const pickup = findLifePickup(game);
@@ -956,7 +956,7 @@ test('a life drops at the asteroid explosion center and travels offscreen at ast
 });
 
 for (const { title, roll, lives } of [
-  { title: 'a roll of 0.25 does not drop a life', roll: 0.25, lives: 3 },
+  { title: 'a roll of 0.33 does not drop a life', roll: 0.33, lives: 3 },
   { title: 'destroying an asteroid at five lives does not drop a life', roll: 0, lives: 5 },
 ]) {
   test(title, (t) => {
