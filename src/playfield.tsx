@@ -50,6 +50,8 @@ const shipContactHeight = 84;
 const asteroidContactInset = 12;
 const pickupClassPrefix = 'pickup:';
 const inactiveShieldTargets = ['shield-no-target'];
+const shieldBlinkWindowMs = 4000;
+const shieldBlinkIntervalMs = 250;
 const lifePulsePeriodMs = 2500;
 const maxLifeHaloDiameter = 96;
 
@@ -307,6 +309,8 @@ function ShieldImpactArea({ radius, impactClassName, impactFilter, onImpact }: {
 /** Reports threats entering the bubble's bounds for the simulation's circular contact check. */
 function PlayerShield({ game }: { game: Game }) {
   const { id } = game.player;
+  const warningElapsed = shieldBlinkWindowMs - game.shieldRemainingMs;
+  const dimmed = warningElapsed >= 0 && Math.floor(warningElapsed / shieldBlinkIntervalMs) % 2 === 0;
   const threatClasses = game.entities
     .filter((entity) => entity.kind === 'alien' || entity.kind === 'torpedo')
     .map((entity) => String(entity.id));
@@ -314,7 +318,7 @@ function PlayerShield({ game }: { game: Game }) {
 
   return (
     <PixiContainer x={PLAYER_SIZE.width / 2} y={PLAYER_SIZE.height / 2} name="player-shield" zIndex={2}>
-      <ShieldDisc radius={PLAYER_SHIELD_RADIUS} name="shield-bubble" />
+      <ShieldDisc radius={PLAYER_SHIELD_RADIUS} name="shield-bubble" alpha={dimmed ? 0.3 : 1} />
       <ShieldImpactArea
         radius={PLAYER_SHIELD_RADIUS}
         impactClassName="shield-bubble"

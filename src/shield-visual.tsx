@@ -17,14 +17,15 @@ export function createShieldTexture() {
 
 interface ShieldDiscProps {
   radius: number;
+  alpha?: number;
   name?: string;
   zIndex?: number;
 }
 
 /** Pairs the shield gradient with an animated rim for the pickup, HUD, and bubble. */
-export function ShieldDisc({ radius, name, zIndex }: ShieldDiscProps) {
+export function ShieldDisc({ radius, alpha, name, zIndex }: ShieldDiscProps) {
   return (
-    <PixiContainer zIndex={zIndex} sortableChildren>
+    <PixiContainer alpha={alpha} zIndex={zIndex} sortableChildren>
       <PixiSprite
         texture={shieldTextureName}
         name={name}
