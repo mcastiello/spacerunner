@@ -1,7 +1,7 @@
 export const GRADIENT_TEXTURE_SIZE = 128;
 
-/** Builds a tintable alpha gradient whose fade starts at a fraction of the radius. */
-export function createGradientTexture(innerRadius: number, innerOpacity: number, edgeOpacity: number) {
+/** Builds a tintable texture from alpha stops at fractions of the radius. */
+export function createGradientTexture(stops: ReadonlyArray<readonly [offset: number, opacity: number]>) {
   const canvas = document.createElement('canvas');
   canvas.width = GRADIENT_TEXTURE_SIZE;
   canvas.height = GRADIENT_TEXTURE_SIZE;
@@ -9,10 +9,13 @@ export function createGradientTexture(innerRadius: number, innerOpacity: number,
   if (!context) return;
 
   const center = GRADIENT_TEXTURE_SIZE / 2;
-  const gradient = context.createRadialGradient(center, center, center * innerRadius, center, center, center);
-  gradient.addColorStop(0, `rgba(255, 255, 255, ${innerOpacity})`);
-  gradient.addColorStop(1, `rgba(255, 255, 255, ${edgeOpacity})`);
+  const gradient = context.createRadialGradient(center, center, 0, center, center, center);
+  for (const [offset, opacity] of stops) {
+    gradient.addColorStop(offset, `rgba(255, 255, 255, ${opacity})`);
+  }
   context.fillStyle = gradient;
-  context.fillRect(0, 0, GRADIENT_TEXTURE_SIZE, GRADIENT_TEXTURE_SIZE);
+  context.beginPath();
+  context.arc(center, center, center, 0, 2 * Math.PI);
+  context.fill();
   return canvas.toDataURL();
 }

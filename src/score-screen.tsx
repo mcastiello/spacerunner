@@ -83,7 +83,7 @@ export function ScoreHud({ width, height, score, lives, shieldSeconds, textHeigh
         {shieldSeconds > 0 && (
           <PixiContainer y={textHeight + 5} name="shield-hud">
             <PixiContainer x={shieldIconRadius} y={shieldIconRadius}>
-              <ShieldDisc radius={shieldIconRadius} alpha={0.95} name="shield-hud-icon" />
+              <ShieldDisc radius={shieldIconRadius} name="shield-hud-icon" />
             </PixiContainer>
             <PixiText x={spacing} y={shieldIconRadius} anchorY={0.5} style={shieldHudStyle} name="shield-countdown">
               {`${shieldSeconds}s`}

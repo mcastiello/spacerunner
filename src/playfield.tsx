@@ -17,6 +17,7 @@ import {
   type PlayerBounds,
   type ShieldPickup,
 } from './game';
+import { ShieldRipple } from './shield-ripple';
 import { ShieldDisc } from './shield-visual';
 
 export type PlayerContainer = ContextType<typeof ParentContext>['parent'];
@@ -313,8 +314,9 @@ function PlayerShield({ game }: { game: Game }) {
   const reportImpact = useCallback((sources: string[]) => game.reportShieldImpact(id, sources), [game, id]);
 
   return (
-    <PixiContainer x={PLAYER_SIZE.width / 2} y={PLAYER_SIZE.height / 2} name="player-shield" zIndex={0}>
-      <ShieldDisc radius={PLAYER_SHIELD_RADIUS} alpha={0.38} name="shield-bubble" />
+    <PixiContainer x={PLAYER_SIZE.width / 2} y={PLAYER_SIZE.height / 2} name="player-shield" sortableChildren zIndex={2}>
+      <ShieldDisc radius={PLAYER_SHIELD_RADIUS} name="shield-bubble" />
+      <ShieldRipple radius={PLAYER_SHIELD_RADIUS} />
       <ShieldImpactArea
         radius={PLAYER_SHIELD_RADIUS}
         impactClassName="shield-bubble"

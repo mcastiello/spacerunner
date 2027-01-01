@@ -14,8 +14,8 @@ interface MobileJoystickProps {
 export function MobileJoystick({ x, y, radius, game }: MobileJoystickProps) {
   const pointer = useContext(PointerContext);
   const [pressed, setPressed] = useState(false);
-  const [baseGradient] = useState(() => createGradientTexture(0.5, 0, 1));
-  const [thumbGradient] = useState(() => createGradientTexture(0.6, 1, 0.5));
+  const [baseGradient] = useState(() => createGradientTexture([[0.5, 0], [1, 1]]));
+  const [thumbGradient] = useState(() => createGradientTexture([[0.6, 1], [1, 0.5]]));
   // A pointer already held elsewhere on the canvas cannot take over the joystick.
   const active = pressed && pointer.selected && pointer.over;
   const deltaX = active ? pointer.x - x : 0;

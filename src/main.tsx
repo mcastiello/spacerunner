@@ -7,6 +7,7 @@ import { Intro, menuScale } from './intro';
 import { MobileJoystick } from './mobile-joystick';
 import { playerBounds, Playfield, type PlayerContainer } from './playfield';
 import { SCORE_HUD_FONT_SIZE, ScoreHud, ScoreScreen } from './score-screen';
+import { createShieldTexture, shieldTextureName } from './shield-visual';
 import { ShipControls } from './ship-controls';
 
 const assetNames = [
@@ -16,6 +17,8 @@ const assetNames = [
 ];
 
 const textures = Object.fromEntries(assetNames.map((name) => [name, `./assets/${name}.png`]));
+const shieldTexture = createShieldTexture();
+if (shieldTexture) textures[shieldTextureName] = shieldTexture;
 
 /** Identifies phones, tablets with a desktop user agent, and other touch-first devices. */
 function hasMobileControls() {

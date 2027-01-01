@@ -1,26 +1,37 @@
-import { Circle, FillStyle, PixiGraphics, ShapeTexture } from '@mcastiello/pixi-reactive';
-import { useState } from 'react';
-import { createGradientTexture, GRADIENT_TEXTURE_SIZE } from './gradient-texture';
+import { PixiSprite } from '@mcastiello/pixi-reactive';
+import { createGradientTexture } from './gradient-texture';
+
+export const shieldTextureName = 'shield-gradient';
+
+/** Generates the common shield texture for the asset loader before the round starts. */
+export function createShieldTexture() {
+  return createGradientTexture([
+    [0, 0.22],
+    [0.76, 0.26],
+    [0.88, 0.36],
+    [0.96, 0.9],
+    [1, 0.9],
+  ]);
+}
 
 interface ShieldDiscProps {
   radius: number;
-  alpha?: number;
   name?: string;
   zIndex?: number;
 }
 
-/** Shares the cyan, edge-fading shield graphic between the pickup, hull, and HUD. */
-export function ShieldDisc({ radius, alpha = 0.72, name, zIndex }: ShieldDiscProps) {
-  const [gradient] = useState(() => createGradientTexture(0.25, 1, 0));
-  const textureScale = radius * 2 / GRADIENT_TEXTURE_SIZE;
-
+/** Shares a translucent blue fill and a brighter, 90%-opaque rim across all shield sizes. */
+export function ShieldDisc({ radius, name, zIndex }: ShieldDiscProps) {
   return (
-    <PixiGraphics name={name} zIndex={zIndex}>
-      <Circle x={0} y={0} radius={radius}>
-        <FillStyle color={0x60ebff} alpha={alpha}>
-          <ShapeTexture src={gradient} x={-radius} y={-radius} scaleX={textureScale} scaleY={textureScale} />
-        </FillStyle>
-      </Circle>
-    </PixiGraphics>
+    <PixiSprite
+      texture={shieldTextureName}
+      name={name}
+      zIndex={zIndex}
+      anchorX={0.5}
+      anchorY={0.5}
+      width={radius * 2}
+      height={radius * 2}
+      tint={0x329dff}
+    />
   );
 }
