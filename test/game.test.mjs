@@ -877,6 +877,7 @@ test('ramming an asteroid deals three hits, respects immunity, and can score on 
   assert.equal(game.phase, 'defeat');
   assert.ok(!game.entities.includes(asteroid));
   assert.equal(game.score, 100);
+  assert.equal(findLifePickup(game), undefined);
 
   runNextTimeout();
   assert.equal(game.phase, 'results');
@@ -914,4 +915,141 @@ test('both rockets in a volley can hit the same asteroid in one step', (t) => {
   assert.deepEqual(game.entities, [game.player, asteroid]);
   assert.equal(asteroid.hits, 2);
   assert.equal(asteroid.flashFrames, 2);
+});
+
+function destroyAsteroid(game, asteroid, now = 30_000) {
+  for (let hit = 1; hit <= 20; hit++) {
+    reportImpact(game, asteroidRocket(game), asteroid);
+    game.step(undefined, now + hit, 0);
+  }
+  assert.ok(!game.entities.includes(asteroid));
+}
+
+function findLifePickup(game) {
+  return game.entities.find((entity) => entity.kind === 'life');
+}
+
+test('a life drops at the asteroid explosion center and travels offscreen at asteroid speed', (t) => {
+  let roll = 0;
+  t.mock.method(Math, 'random', () => roll);
+  const { game } = createGame(t);
+  const asteroid = spawnFirstAsteroid(game);
+  asteroid.x = 500;
+  roll = 0.249999;
+  destroyAsteroid(game, asteroid);
+
+  const pickup = findLifePickup(game);
+  const explosion = game.entities.find((entity) => entity.kind === 'explosion');
+  assert.ok(pickup);
+  assert.ok(explosion);
+  assert.equal(pickup.x, explosion.x);
+  assert.equal(pickup.y, explosion.y);
+  assert.equal(game.lives, 3);
+
+  advanceGame(game, 100, 30_020);
+  assert.equal(pickup.x, explosion.x - 10);
+  assert.equal(pickup.y, explosion.y);
+
+  advanceGame(game, 10_000, 30_120);
+  assert.equal(findLifePickup(game), undefined);
+  assert.equal(game.lives, 3);
+});
+
+for (const { title, roll, lives } of [
+  { title: 'a roll of 0.25 does not drop a life', roll: 0.25, lives: 3 },
+  { title: 'destroying an asteroid at five lives does not drop a life', roll: 0, lives: 5 },
+]) {
+  test(title, (t) => {
+    let random = 0;
+    t.mock.method(Math, 'random', () => random);
+    const { game } = createGame(t);
+    const asteroid = spawnFirstAsteroid(game);
+    random = roll;
+    game.lives = lives;
+    destroyAsteroid(game, asteroid);
+
+    assert.equal(findLifePickup(game), undefined);
+    assert.equal(game.score, 100);
+    assert.equal(game.lives, lives);
+  });
+}
+
+test('only current player contact collects a life and repeat reports cannot add more lives', (t) => {
+  t.mock.method(Math, 'random', () => 0);
+  const { game, runNextTimeout, runTimeout } = createGame(t);
+  const asteroid = spawnFirstAsteroid(game);
+  destroyAsteroid(game, asteroid);
+  const pickup = findLifePickup(game);
+  assert.ok(pickup);
+
+  runNextTimeout();
+  const shooter = game.entities.find((entity) => entity.kind === 'alien');
+  const torpedo = fireTorpedo({ game, shooter, runTimeout });
+  const rocket = asteroidRocket(game);
+  for (const other of [shooter, torpedo, rocket]) {
+    reportImpact(game, other, pickup);
+    reportImpact(game, pickup, other);
+    game.reportLifePickup(pickup.id, other.id);
+  }
+  game.step(undefined, 30_021, 0);
+  assert.equal(findLifePickup(game), pickup);
+  assert.equal(game.lives, 3);
+  for (const other of [shooter, torpedo, rocket]) assert.ok(game.entities.includes(other));
+
+  game.reportLifePickup(pickup.id, game.player.id);
+  game.reportLifePickup(pickup.id, game.player.id);
+  game.step(undefined, 30_022, 0);
+  assert.equal(findLifePickup(game), undefined);
+  assert.equal(game.lives, 4);
+  assert.equal(game.score, 100);
+
+  game.reportLifePickup(pickup.id, game.player.id);
+  game.step(undefined, 30_023, 0);
+  assert.equal(game.lives, 4);
+});
+
+test('a life can be collected during respawn immunity with the replacement ship', (t) => {
+  t.mock.method(Math, 'random', () => 0);
+  const { game, runNextTimeout, runTimeout } = createGame(t);
+  const asteroid = spawnFirstAsteroid(game);
+  destroyAsteroid(game, asteroid);
+  const pickup = findLifePickup(game);
+  assert.ok(pickup);
+
+  const originalPlayerId = game.player.id;
+  runNextTimeout();
+  const shooter = game.entities.find((entity) => entity.kind === 'alien');
+  const torpedo = fireTorpedo({ game, shooter, runTimeout });
+  reportImpact(game, torpedo, game.player);
+  game.step(undefined, 30_021, 0);
+  assert.equal(game.lives, 2);
+  assert.notEqual(game.player.id, originalPlayerId);
+
+  game.reportLifePickup(pickup.id, originalPlayerId);
+  game.step(undefined, 30_721, 0);
+  assert.ok(game.playerInvulnerable);
+  assert.equal(findLifePickup(game), pickup);
+  assert.equal(game.lives, 2);
+
+  game.reportLifePickup(pickup.id, game.player.id);
+  game.step(undefined, 30_722, 0);
+  assert.equal(findLifePickup(game), undefined);
+  assert.equal(game.lives, 3);
+  assert.ok(game.playerInvulnerable);
+});
+
+test('collecting a life never raises the counter beyond five', (t) => {
+  t.mock.method(Math, 'random', () => 0);
+  const { game } = createGame(t);
+  const asteroid = spawnFirstAsteroid(game);
+  game.lives = 4;
+  destroyAsteroid(game, asteroid);
+  const pickup = findLifePickup(game);
+  assert.ok(pickup);
+
+  game.lives = 5;
+  game.reportLifePickup(pickup.id, game.player.id);
+  game.step(undefined, 30_021, 0);
+  assert.equal(game.lives, 5);
+  assert.equal(findLifePickup(game), undefined);
 });

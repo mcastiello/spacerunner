@@ -1,7 +1,7 @@
 import { AnimationContext, PixiContainer, PixiSprite, PixiTilingSprite, type Area, type ParentContext } from '@mcastiello/pixi-reactive';
 import { PixiParticles } from '@mcastiello/pixi-reactive-particles';
 import { useCallback, useContext, useMemo, useState, type ContextType, type ReactNode, type RefObject } from 'react';
-import { explosion, rocketThruster, shipThruster } from './effects';
+import { explosion, lifePickupGlow, rocketThruster, shipThruster } from './effects';
 import {
   ALIEN_SIZE,
   ASTEROID_CRACK_HITS,
@@ -12,6 +12,7 @@ import {
   type CollidableEntity,
   type Entity,
   type Game,
+  type LifePickup,
   type PlayerBounds,
 } from './game';
 
@@ -44,6 +45,7 @@ const shipContactFilters = { player: [shipContactClasses.alien], alien: [shipCon
 const shipContactWidth = 108;
 const shipContactHeight = 84;
 const asteroidContactInset = 12;
+const lifePickupClassPrefix = 'life-pickup:';
 
 const pausedAnimation = {
   frameId: 0,
@@ -108,6 +110,7 @@ interface PlayfieldProps {
   game: Game;
   ship: RefObject<PlayerContainer | null>;
   viewport: Viewport;
+  lifeIconHeight: number;
 }
 
 /**
@@ -118,10 +121,11 @@ interface PlayfieldProps {
  * The simulation keeps positive X as the flight direction. In portrait, the playfield
  * rotates and shifts as a unit so positive X points toward the top of the screen.
  */
-export function Playfield({ game, ship, viewport }: PlayfieldProps) {
+export function Playfield({ game, ship, viewport, lifeIconHeight }: PlayfieldProps) {
   const { phase, player, playerAlpha, entities, background } = game;
   const { width, height, portrait, scale } = viewport;
   const playing = phase === 'playing';
+  const lifePickupClasses = entities.filter((entity) => entity.kind === 'life').map((pickup) => `${lifePickupClassPrefix}${pickup.id}`);
   // Remount collision components when their registered geometry needs a new viewport transform.
   const impactLayout = `${width}:${height}:${scale}:${portrait}`;
 
@@ -161,19 +165,26 @@ export function Playfield({ game, ship, viewport }: PlayfieldProps) {
           />
         </ParticleAnimation>
         {playing && <Hull key={impactLayout} game={game} entity={player} viewport={viewport} />}
+        {playing && lifePickupClasses.length > 0 && (
+          <PlayerLifeCollector key={`life-collector:${impactLayout}`} game={game} viewport={viewport} pickupClasses={lifePickupClasses} />
+        )}
         {playing && !game.playerInvulnerable && (
           <ShipContact key={`contact:${impactLayout}`} game={game} entity={player} viewport={viewport} />
         )}
       </PixiContainer>
-      {entities.map((entity) => entity.kind !== 'player' && (
-        <Actor key={entity.id} entity={entity} game={game} viewport={viewport} impactLayout={impactLayout} />
-      ))}
+      {entities.map((entity) => {
+        if (entity.kind === 'player') return null;
+        if (entity.kind === 'life') {
+          return <LifePickupActor key={`${entity.id}:${impactLayout}`} pickup={entity} height={lifeIconHeight} portrait={portrait} />;
+        }
+        return <Actor key={entity.id} entity={entity} game={game} viewport={viewport} impactLayout={impactLayout} />;
+      })}
     </PixiContainer>
   );
 }
 
 interface ActorProps {
-  entity: Exclude<Entity, { kind: 'player' }>;
+  entity: Exclude<Entity, { kind: 'player' | 'life' }>;
   game: Game;
   viewport: Viewport;
   impactLayout: string;
@@ -193,6 +204,75 @@ function Actor({ entity, game, viewport, impactLayout }: ActorProps) {
       )}
       {kind === 'explosion' && <PixiParticles textures="particle" config={explosion} />}
     </PixiContainer>
+  );
+}
+
+interface LifePickupActorProps {
+  pickup: LifePickup;
+  height: number;
+  portrait: boolean;
+}
+
+function LifePickupActor({ pickup, height, portrait }: LifePickupActorProps) {
+  const [attached, setAttached] = useState(false);
+  const iconScale = height / PLAYER_SIZE.width;
+
+  return (
+    <PixiContainer x={pickup.x} y={pickup.y} name="life" zIndex={pickup.id + 3}>
+      <PixiParticles textures="particle" config={lifePickupGlow} zIndex={0} />
+      <PixiSprite
+        texture="spaceship"
+        anchorX={0.5}
+        anchorY={0.5}
+        scaleX={iconScale}
+        scaleY={iconScale}
+        rotation={portrait ? 0 : -Math.PI / 2}
+        zIndex={1}
+        onAdded={() => setAttached(true)}
+        impactClassName={`${lifePickupClassPrefix}${pickup.id}`}
+        detectImpacts={attached}
+      />
+    </PixiContainer>
+  );
+}
+
+interface PlayerLifeCollectorProps {
+  game: Game;
+  viewport: Viewport;
+  pickupClasses: string[];
+}
+
+/** Lets lives touch the player's hull even while damaging collisions are disabled. */
+function PlayerLifeCollector({ game, viewport, pickupClasses }: PlayerLifeCollectorProps) {
+  const { portrait, scale } = viewport;
+  const { id } = game.player;
+  const [attached, setAttached] = useState(false);
+  const impactArea = useMemo(() => screenImpactArea({
+    x: (PLAYER_SIZE.width - shipContactWidth) / 2,
+    y: (PLAYER_SIZE.height - shipContactHeight) / 2,
+    width: shipContactWidth,
+    height: shipContactHeight,
+  }, PLAYER_SIZE.width, portrait, scale), [portrait, scale]);
+  const reportPickup = useCallback((sources: string[]) => {
+    for (const source of sources) {
+      if (source.startsWith(lifePickupClassPrefix)) {
+        game.reportLifePickup(Number(source.slice(lifePickupClassPrefix.length)), id);
+      }
+    }
+  }, [game, id]);
+
+  // Detect the smaller pickup's corners inside the hull. Register only after attachment.
+  return (
+    <PixiSprite
+      texture={hulls.player.texture}
+      alpha={0}
+      onAdded={() => setAttached(true)}
+      impactClassName="life-collector"
+      impactArea={attached ? impactArea : undefined}
+      impactFilter={pickupClasses}
+      detectImpacts={attached}
+      onImpact={reportPickup}
+    />
   );
 }
 

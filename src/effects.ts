@@ -25,6 +25,21 @@ export const shipThruster = thruster(8, 0.25, 60, 59);
 /** Keep this trail within the game's rocket cleanup margin when tuning its speed or lifetime. */
 export const rocketThruster = thruster(1, 0.05, 5, 15);
 
+/** Fades a gold trail towards positive world x as the pickup drifts left. */
+export const lifePickupGlow: ParticleEmitterConfig = {
+  alpha: { start: 0.88, end: 0 },
+  scale: { start: 0.5, end: 0.15 },
+  color: { start: 'fff4b8', end: 'ffb100' },
+  speed: { start: 160, end: 55 },
+  startRotation: { min: -30, max: 30 },
+  lifetime: { min: 0.16, max: 0.28 },
+  blendMode: 'add',
+  frequency: 0.018,
+  maxParticles: 24,
+  spawnType: 'circle',
+  spawnCircle: { x: 0, y: 0, r: 5 },
+};
+
 /** Shares timing with the game so the explosion is removed once its last particles have faded. */
 export const explosion: ParticleEmitterConfig = {
   alpha: { start: 0.8, end: 0.1 },

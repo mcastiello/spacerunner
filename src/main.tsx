@@ -3,10 +3,10 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useReducer, useRef
 import { createRoot } from 'react-dom/client';
 import { setupMobileFullscreen } from './fullscreen';
 import { Game, MOBILE_JOYSTICK_INSET, MOBILE_JOYSTICK_RADIUS } from './game';
-import { Intro } from './intro';
+import { Intro, menuScale } from './intro';
 import { MobileJoystick } from './mobile-joystick';
 import { playerBounds, Playfield, type PlayerContainer } from './playfield';
-import { ScoreHud, ScoreScreen } from './score-screen';
+import { SCORE_HUD_FONT_SIZE, ScoreHud, ScoreScreen } from './score-screen';
 import { ShipControls } from './ship-controls';
 
 const assetNames = [
@@ -33,6 +33,7 @@ function hasMobileControls() {
  */
 function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   const [game] = useState(() => new Game());
+  const [hudTextHeight, setHudTextHeight] = useState(SCORE_HUD_FONT_SIZE);
   const animation = useAnimationClock();
   const { frameId, elapsed } = animation;
   const { width, height } = useContext(RenderingContext);
@@ -43,6 +44,8 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   const scale = Math.min(along / 800, across / 600) || 1;
   const fieldWidth = along / scale;
   const fieldHeight = across / scale;
+  // Convert the HUD icon's screen height back to playfield units for life drops.
+  const lifeIconHeight = hudTextHeight * menuScale(width, height) / scale;
   const ship = useRef<PlayerContainer | null>(null);
   // Game mutates its own state. Redraw reflects those changes in the Pixi components.
   const [, redraw] = useReducer((previous: number) => previous + 1, 0);
@@ -92,6 +95,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
         <Playfield
           game={game}
           ship={ship}
+          lifeIconHeight={lifeIconHeight}
           viewport={{ width: fieldWidth, height: fieldHeight, scale, portrait }}
         />
       )}
@@ -105,7 +109,16 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
         onStart={start}
         onExit={exitGame}
       />
-      {inRound && <ScoreHud width={width} height={height} score={score} lives={lives} />}
+      {inRound && (
+        <ScoreHud
+          width={width}
+          height={height}
+          score={score}
+          lives={lives}
+          textHeight={hudTextHeight}
+          onTextHeightChange={setHudTextHeight}
+        />
+      )}
       {playing && mobile && (
         <MobileJoystick
           key={portrait ? 'portrait' : 'landscape'}

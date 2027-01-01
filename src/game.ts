@@ -36,9 +36,12 @@ export interface Asteroid extends EntityPosition {
   startX: number;
 }
 
+/** The pickup's center follows the asteroid's path after the explosion. */
+export type LifePickup = EntityPosition & { kind: 'life' };
+
 type ShipOrMissile = Player | Alien | Missile;
 export type CollidableEntity = ShipOrMissile | Asteroid;
-export type Entity = CollidableEntity | Explosion;
+export type Entity = CollidableEntity | Explosion | LifePickup;
 
 type Control = 'ArrowLeft' | 'ArrowUp' | 'ArrowRight' | 'ArrowDown' | ' ';
 
@@ -53,6 +56,10 @@ export const MOBILE_JOYSTICK_INSET = MOBILE_JOYSTICK_RADIUS + 10;
 const MOBILE_PLAYER_START_X = MOBILE_JOYSTICK_INSET + MOBILE_JOYSTICK_RADIUS + 20;
 const PLAYER_SPEED = 5;
 const STARTING_LIVES = 3;
+const MAX_LIVES = 5;
+const LIFE_DROP_CHANCE = 0.25;
+// Allow the pickup's gold trail to clear the edge before removing its emitter.
+const LIFE_PICKUP_EXIT_MARGIN = 64;
 const RESPAWN_ENTRY_DURATION = 600;
 const RESPAWN_INVULNERABILITY_DURATION = 5000;
 const RESPAWN_BLINK_INTERVAL = 200;
@@ -116,6 +123,7 @@ export class Game {
   readonly background = { galaxy: 0, slowStars: 0, fastStars: 0 };
 
   private readonly impactTargets = new Map<number, Set<number>>();
+  private readonly lifeContacts = new Map<number, number>();
   private readonly availableAliens: Alien[] = [];
   private readonly availableMissiles: Missile[] = [];
   private readonly alienEntryBands: number[] = [];
@@ -173,6 +181,7 @@ export class Game {
     this.portrait = portrait;
     this.scale = scale;
     this.impactTargets.clear();
+    this.lifeContacts.clear();
   }
 
   backToIntro(): void {
@@ -198,16 +207,20 @@ export class Game {
     // Advance all alien hulls together so an impact cannot interrupt their spacing.
     const movementMs = Math.min(elapsedMs, MAX_ALIEN_STEP_MS);
     const alienTravel = ALIEN_SPEED * movementMs;
-    if (this.asteroid) this.advanceAsteroid(this.asteroid, alienTravel / 3);
+    const asteroidTravel = alienTravel / 3;
+    if (this.asteroid) this.advanceAsteroid(this.asteroid, asteroidTravel);
     for (let index = this.entities.length - 1; index >= 0; index--) {
       const entity = this.entities[index];
       if (entity.kind === 'alien') entity.x -= alienTravel;
+      if (entity.kind === 'life') this.advanceLifePickup(entity, asteroidTravel);
       if (entity.kind === 'explosion') {
         // Match the emitter and particle lifetimes so finished effects leave the scene.
         entity.remainingMs -= elapsedMs;
         if (entity.remainingMs <= 0) this.remove(entity);
       }
     }
+
+    this.lifeContacts.clear();
 
     // Impacts can remove the current entity or append an explosion during this pass.
     for (const entity of this.entities) {
@@ -292,6 +305,13 @@ export class Game {
     }
   }
 
+  /** Queue contact reported by the current player's dedicated pickup collider. */
+  reportLifePickup(pickupId: number, playerId: number): void {
+    if (this.phase === 'playing' && this.player.id === playerId) {
+      this.lifeContacts.set(pickupId, playerId);
+    }
+  }
+
   /** Release round timers, queued impacts, and pooled objects when the scene unmounts. */
   dispose(): void {
     window.clearTimeout(this.alienSpawnTimer);
@@ -334,6 +354,7 @@ export class Game {
         if (entity.x + hitBoxes.torpedo.width <= 0) this.remove(entity);
         break;
       case 'asteroid':
+      case 'life':
       case 'explosion':
         break;
     }
@@ -359,13 +380,15 @@ export class Game {
 
   private resolveImpact(source: Entity, now: number): void {
     const targets = this.impactTargets.get(source.id);
-    if (!targets || source.kind === 'asteroid' || source.kind === 'explosion') return;
+    if (!targets) return;
     this.impactTargets.delete(source.id);
+    if (source.kind === 'asteroid' || source.kind === 'explosion' || source.kind === 'life') return;
     if (this.playerInvulnerable && source.kind === 'player') return;
 
     // Choose the first eligible target in entity order, skipping friendly-fire pairs and immune players.
     const target = this.entities.find((entity): entity is CollidableEntity =>
       entity.kind !== 'explosion'
+        && entity.kind !== 'life'
         && targets.has(entity.id)
         && (entity.kind === 'asteroid'
           ? source.kind === 'rocket' || source.kind === 'player'
@@ -376,8 +399,9 @@ export class Game {
 
     if (target.kind === 'asteroid') {
       // Award a lethal ram before the player's impact can freeze the final score.
-      this.damageAsteroid(target, source.kind === 'player' ? 3 : 1);
+      const destroyed = this.damageAsteroid(target, source.kind === 'player' ? 3 : 1);
       this.impact(source, now);
+      if (destroyed) this.tryDropLife(target.x, target.y);
       return;
     }
 
@@ -445,14 +469,33 @@ export class Game {
     if (asteroid.x === -ASTEROID_RADIUS) this.remove(asteroid);
   }
 
-  private damageAsteroid(asteroid: Asteroid, hits: number): void {
+  private damageAsteroid(asteroid: Asteroid, hits: number): boolean {
     asteroid.hits += hits;
     asteroid.flashFrames = ASTEROID_FLASH_FRAMES;
-    if (asteroid.hits < ASTEROID_HITS_TO_DESTROY) return;
+    if (asteroid.hits < ASTEROID_HITS_TO_DESTROY) return false;
 
     if (this.phase === 'playing') this.score += ASTEROID_SCORE;
     this.spawnExplosion(asteroid.x, asteroid.y);
     this.remove(asteroid);
+    return true;
+  }
+
+  private tryDropLife(x: number, y: number): void {
+    if (this.phase === 'playing' && this.lives < MAX_LIVES && Math.random() < LIFE_DROP_CHANCE) {
+      this.entities.push({ kind: 'life', id: this.nextId++, x, y });
+    }
+  }
+
+  /** Resolve pickup contact before combat so a life collected on this frame can help. */
+  private advanceLifePickup(pickup: LifePickup, travel: number): void {
+    if (this.phase === 'playing' && this.lifeContacts.get(pickup.id) === this.player.id) {
+      this.lives = Math.min(MAX_LIVES, this.lives + 1);
+      this.remove(pickup);
+      return;
+    }
+
+    pickup.x -= travel;
+    if (pickup.x <= -LIFE_PICKUP_EXIT_MARGIN) this.remove(pickup);
   }
 
   private placePlayer(x: number): void {
@@ -644,5 +687,6 @@ export class Game {
     for (const entity of this.entities) this.recycle(entity);
     this.entities.length = 0;
     this.impactTargets.clear();
+    this.lifeContacts.clear();
   }
 }

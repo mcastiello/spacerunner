@@ -21,17 +21,23 @@ const scoreFont = {
   strokeThickness: 3,
 } satisfies TextStyle;
 
-const hudFontSize = 24;
-const hudStyle: TextStyle = { ...scoreFont, fontSize: hudFontSize, align: TextAlign.Right };
+export const SCORE_HUD_FONT_SIZE = 24;
+const hudStyle: TextStyle = { ...scoreFont, fontSize: SCORE_HUD_FONT_SIZE, align: TextAlign.Right };
 const resultLabelStyle: TextStyle = { ...scoreFont, fontSize: 52, align: TextAlign.Center };
 const resultScoreStyle: TextStyle = { ...scoreFont, fontSize: 76, align: TextAlign.Center };
 const shareNoticeStyle: TextStyle = { ...scoreFont, fontSize: 18, align: TextAlign.Center };
 const gameUrl = 'https://mcastiello.github.io/spacerunner/';
 
-interface ScoreHudProps {
+interface ScoreDisplayProps {
   width: number;
   height: number;
   score: number;
+}
+
+interface ScoreHudProps extends ScoreDisplayProps {
+  lives: number;
+  textHeight: number;
+  onTextHeightChange: (height: number) => void;
 }
 
 function formatScore(score: number) {
@@ -41,8 +47,7 @@ function formatScore(score: number) {
 type HudParent = ContextType<typeof ParentContext>['parent'];
 
 /** Anchors lives and points in screen space so the overlay stays upright in portrait play. */
-export function ScoreHud({ width, height, score, lives }: ScoreHudProps & { lives: number }) {
-  const [textHeight, setTextHeight] = useState(hudFontSize);
+export function ScoreHud({ width, height, score, lives, textHeight, onTextHeightChange }: ScoreHudProps) {
   const scale = menuScale(width, height);
   const inset = 16 * scale;
   const iconScale = textHeight / PLAYER_SIZE.width;
@@ -52,7 +57,7 @@ export function ScoreHud({ width, height, score, lives }: ScoreHudProps & { live
     // Measure after PixiText finishes applying its style so the life icons match the text height.
     queueMicrotask(() => {
       const bounds = parent.getChildByLabel('score-hud')?.getLocalBounds();
-      if (bounds?.height) setTextHeight(bounds.height);
+      if (bounds?.height) onTextHeightChange(bounds.height);
     });
   }
 
@@ -201,7 +206,7 @@ function ShareButton({ score, x, y, scale }: ShareButtonProps) {
   );
 }
 
-interface ScoreScreenProps extends ScoreHudProps {
+interface ScoreScreenProps extends ScoreDisplayProps {
   onBack: () => void;
   onExit: () => void;
 }
