@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ALIEN_SIZE, ASTEROID_CRACK_HITS, ASTEROID_SIZE, Game, MOBILE_JOYSTICK_INSET, MOBILE_JOYSTICK_RADIUS, PLAYER_SIZE } from '../src/game.ts';
+import { ALIEN_SIZE, ASTEROID_CRACK_HITS, ASTEROID_SIZE, Game, MOBILE_JOYSTICK_INSET, MOBILE_JOYSTICK_RADIUS, PLAYER_SHIELD_RADIUS, PLAYER_SIZE } from '../src/game.ts';
 
 function createGame(t, { width = 800, height = 600, portrait = false, mobile = false, scale = 1 } = {}) {
   const intervals = new Map();
@@ -878,6 +878,7 @@ test('ramming an asteroid deals three hits, respects immunity, and can score on 
   assert.ok(!game.entities.includes(asteroid));
   assert.equal(game.score, 100);
   assert.equal(findLifePickup(game), undefined);
+  assert.equal(findShieldPickup(game), undefined);
 
   runNextTimeout();
   assert.equal(game.phase, 'results');
@@ -955,20 +956,29 @@ test('a life drops at the asteroid explosion center and travels offscreen at ast
   assert.equal(game.lives, 3);
 });
 
-for (const { title, roll, lives } of [
-  { title: 'a roll of 0.33 does not drop a life', roll: 0.33, lives: 3 },
-  { title: 'destroying an asteroid at five lives does not drop a life', roll: 0, lives: 5 },
+for (const { title, roll, lives, pickups } of [
+  { title: 'a life roll drops only one life', roll: 0.329999, lives: 3, pickups: ['life'] },
+  { title: 'a shield roll drops only one shield', roll: 0.33, lives: 3, pickups: ['shield'] },
+  { title: 'a shield can drop at five lives', roll: 0.659999, lives: 5, pickups: ['shield'] },
+  { title: 'a roll of 0.66 drops nothing', roll: 0.66, lives: 3, pickups: [] },
+  { title: 'a life roll drops a shield at five lives', roll: 0.329999, lives: 5, pickups: ['shield'] },
+  { title: 'a roll of 0.66 still drops nothing at five lives', roll: 0.66, lives: 5, pickups: [] },
 ]) {
   test(title, (t) => {
-    let random = 0;
-    t.mock.method(Math, 'random', () => random);
+    let rollValue = 0;
+    const random = t.mock.method(Math, 'random', () => rollValue);
     const { game } = createGame(t);
     const asteroid = spawnFirstAsteroid(game);
-    random = roll;
+    rollValue = roll;
     game.lives = lives;
+    const randomCalls = random.mock.callCount();
     destroyAsteroid(game, asteroid);
 
-    assert.equal(findLifePickup(game), undefined);
+    assert.deepEqual(
+      game.entities.filter(({ kind }) => kind === 'life' || kind === 'shield').map(({ kind }) => kind),
+      pickups,
+    );
+    assert.equal(random.mock.callCount(), randomCalls + 1);
     assert.equal(game.score, 100);
     assert.equal(game.lives, lives);
   });
@@ -989,21 +999,21 @@ test('only current player contact collects a life and repeat reports cannot add 
   for (const other of [shooter, torpedo, rocket]) {
     reportImpact(game, other, pickup);
     reportImpact(game, pickup, other);
-    game.reportLifePickup(pickup.id, other.id);
+    game.reportPickup(pickup.id, other.id);
   }
   game.step(undefined, 30_021, 0);
   assert.equal(findLifePickup(game), pickup);
   assert.equal(game.lives, 3);
   for (const other of [shooter, torpedo, rocket]) assert.ok(game.entities.includes(other));
 
-  game.reportLifePickup(pickup.id, game.player.id);
-  game.reportLifePickup(pickup.id, game.player.id);
+  game.reportPickup(pickup.id, game.player.id);
+  game.reportPickup(pickup.id, game.player.id);
   game.step(undefined, 30_022, 0);
   assert.equal(findLifePickup(game), undefined);
   assert.equal(game.lives, 4);
   assert.equal(game.score, 100);
 
-  game.reportLifePickup(pickup.id, game.player.id);
+  game.reportPickup(pickup.id, game.player.id);
   game.step(undefined, 30_023, 0);
   assert.equal(game.lives, 4);
 });
@@ -1025,13 +1035,13 @@ test('a life can be collected during respawn immunity with the replacement ship'
   assert.equal(game.lives, 2);
   assert.notEqual(game.player.id, originalPlayerId);
 
-  game.reportLifePickup(pickup.id, originalPlayerId);
+  game.reportPickup(pickup.id, originalPlayerId);
   game.step(undefined, 30_721, 0);
   assert.ok(game.playerInvulnerable);
   assert.equal(findLifePickup(game), pickup);
   assert.equal(game.lives, 2);
 
-  game.reportLifePickup(pickup.id, game.player.id);
+  game.reportPickup(pickup.id, game.player.id);
   game.step(undefined, 30_722, 0);
   assert.equal(findLifePickup(game), undefined);
   assert.equal(game.lives, 3);
@@ -1048,8 +1058,194 @@ test('collecting a life never raises the counter beyond five', (t) => {
   assert.ok(pickup);
 
   game.lives = 5;
-  game.reportLifePickup(pickup.id, game.player.id);
+  game.reportPickup(pickup.id, game.player.id);
   game.step(undefined, 30_021, 0);
   assert.equal(game.lives, 5);
   assert.equal(findLifePickup(game), undefined);
+});
+
+function findShieldPickup(game) {
+  return game.entities.find((entity) => entity.kind === 'shield');
+}
+
+function collectShield(game, now) {
+  const pickup = findShieldPickup(game);
+  assert.ok(pickup);
+  game.reportPickup(pickup.id, game.player.id);
+  game.step(undefined, now, 0);
+  assert.ok(!game.entities.includes(pickup));
+  assert.equal(game.shieldRemainingMs, 20_000);
+}
+
+function createShieldDrop(t) {
+  let roll = 0;
+  t.mock.method(Math, 'random', () => roll);
+  const playfield = createGame(t);
+  const { game } = playfield;
+  const asteroid = spawnFirstAsteroid(game);
+  roll = 0.33;
+  destroyAsteroid(game, asteroid);
+  roll = 0;
+  return playfield;
+}
+
+function createShieldedGame(t) {
+  const playfield = createShieldDrop(t);
+  collectShield(playfield.game, 30_021);
+  return playfield;
+}
+
+test('a shield drops at the asteroid explosion center and travels offscreen at asteroid speed', (t) => {
+  const { game } = createShieldDrop(t);
+  const shield = findShieldPickup(game);
+  const explosion = game.entities.find((entity) => entity.kind === 'explosion');
+  assert.ok(shield);
+  assert.ok(explosion);
+  assert.equal(shield.x, explosion.x);
+  assert.equal(shield.y, explosion.y);
+
+  advanceGame(game, 100, 30_020);
+  assert.equal(shield.x, explosion.x - 10);
+  assert.equal(shield.y, explosion.y);
+
+  advanceGame(game, 10_000, 30_120);
+  assert.equal(findShieldPickup(game), undefined);
+});
+
+test('only current player contact collects a shield during respawn immunity', (t) => {
+  const { game, runNextTimeout, runTimeout } = createShieldDrop(t);
+  const shield = findShieldPickup(game);
+  assert.ok(shield);
+
+  runNextTimeout();
+  const shooter = game.entities.find((entity) => entity.kind === 'alien');
+  const originalPlayer = game.player;
+  hitPlayer({ game, shooter, runTimeout }, 30_021);
+  assert.equal(game.lives, 2);
+  assert.ok(game.playerInvulnerable);
+
+  const torpedo = fireTorpedo({ game, shooter, runTimeout });
+  reportImpact(game, torpedo, shield);
+  reportImpact(game, shield, torpedo);
+  game.reportPickup(shield.id, torpedo.id);
+  game.reportPickup(shield.id, originalPlayer.id);
+  game.step(undefined, 30_722, 0);
+  assert.ok(game.entities.includes(torpedo));
+  assert.ok(game.entities.includes(shield));
+  assert.equal(game.shieldRemainingMs, 0);
+
+  game.reportPickup(shield.id, game.player.id);
+  game.step(undefined, 30_723, 0);
+  assert.equal(game.lives, 2);
+  assert.equal(game.shieldRemainingMs, 20_000);
+  assert.ok(game.playerInvulnerable);
+  assert.equal(findShieldPickup(game), undefined);
+});
+
+test('a shield lasts twenty seconds and expires before collisions on the deadline', (t) => {
+  const { game, runNextTimeout, runTimeout } = createShieldedGame(t);
+  runNextTimeout();
+  const shooter = game.entities.find((entity) => entity.kind === 'alien');
+  const protectedPlayer = game.player;
+  const torpedo = fireTorpedo({ game, shooter, runTimeout });
+  torpedo.x = protectedPlayer.x + 60;
+  torpedo.y = protectedPlayer.y + 45;
+  reportImpact(game, torpedo, protectedPlayer);
+  game.step(undefined, 50_020, 0);
+
+  assert.equal(game.shieldRemainingMs, 1);
+  assert.equal(game.lives, 3);
+  assert.equal(game.score, 101);
+  assert.ok(!game.entities.includes(torpedo));
+
+  const nextTorpedo = fireTorpedo({ game, shooter, runTimeout });
+  nextTorpedo.x = protectedPlayer.x + 60;
+  nextTorpedo.y = protectedPlayer.y + 45;
+  game.reportShieldImpact(protectedPlayer.id, [String(nextTorpedo.id)]);
+  reportImpact(game, nextTorpedo, protectedPlayer);
+  game.step(undefined, 50_021, 0);
+
+  assert.equal(game.shieldRemainingMs, 0);
+  assert.equal(game.lives, 2);
+  assert.equal(game.score, 101);
+  assert.notEqual(game.player.id, protectedPlayer.id);
+});
+
+test('shield contact destroys every touching threat and awards points once', (t) => {
+  const { game, runNextTimeout, runTimeout, timeouts } = createShieldedGame(t);
+  runNextTimeout();
+  const alien = game.entities.find((entity) => entity.kind === 'alien');
+  const torpedo = fireTorpedo({ game, shooter: alien, runTimeout });
+  const alienShot = alien.shootTimer;
+  const rocket = asteroidRocket(game);
+  const centerX = game.player.x + PLAYER_SIZE.width / 2;
+  const centerY = game.player.y + PLAYER_SIZE.height / 2;
+  alien.x = centerX + PLAYER_SHIELD_RADIUS - 50;
+  alien.y = centerY - ALIEN_SIZE.height / 2;
+  torpedo.x = centerX + PLAYER_SHIELD_RADIUS - 10;
+  torpedo.y = centerY - 12;
+
+  const sources = [alien, torpedo, rocket].map((entity) => String(entity.id));
+  game.reportShieldImpact(game.player.id, sources);
+  game.reportShieldImpact(game.player.id, sources);
+  game.step(undefined, 30_022, 0);
+  game.reportShieldImpact(game.player.id, sources);
+  game.step(undefined, 30_023, 0);
+
+  assert.ok(!game.entities.includes(alien));
+  assert.ok(!game.entities.includes(torpedo));
+  assert.ok(game.entities.includes(rocket));
+  assert.ok(!timeouts.has(alienShot));
+  assert.equal(game.lives, 3);
+  assert.equal(game.score, 111);
+});
+
+test('a threat in the shield square corner can hit the circle later without a second report', (t) => {
+  const { game, runNextTimeout, runTimeout } = createShieldedGame(t);
+  runNextTimeout();
+  const shooter = game.entities.find((entity) => entity.kind === 'alien');
+  const torpedo = fireTorpedo({ game, shooter, runTimeout });
+  const centerX = game.player.x + PLAYER_SIZE.width / 2;
+  const centerY = game.player.y + PLAYER_SIZE.height / 2;
+  torpedo.x = centerX + 0.9 * PLAYER_SHIELD_RADIUS;
+  torpedo.y = centerY + 0.9 * PLAYER_SHIELD_RADIUS;
+
+  game.reportShieldImpact(game.player.id, [String(torpedo.id)]);
+  game.step(undefined, 30_022, 0);
+  assert.ok(game.entities.includes(torpedo));
+  assert.equal(game.score, 100);
+
+  torpedo.y = centerY;
+  game.step(undefined, 30_023, 0);
+  assert.ok(!game.entities.includes(torpedo));
+  assert.equal(game.score, 101);
+});
+
+test('another shield refreshes the timer and the shield prevents asteroid ram damage', (t) => {
+  let roll = 0;
+  t.mock.method(Math, 'random', () => roll);
+  const { game } = createGame(t, { width: 6000 });
+  const firstAsteroid = spawnFirstAsteroid(game);
+  roll = 0.33;
+  destroyAsteroid(game, firstAsteroid);
+  roll = 0;
+  advanceGame(game, 29_879, 30_020);
+  collectShield(game, 59_900);
+
+  advanceGame(game, 121, 59_900);
+  const asteroid = game.entities.find((entity) => entity.kind === 'asteroid');
+  assert.ok(asteroid);
+  reportImpact(game, game.player, asteroid);
+  reportImpact(game, asteroid, game.player);
+  game.step(undefined, 60_021, 0);
+  assert.equal(asteroid.hits, 0);
+  assert.equal(game.lives, 3);
+
+  roll = 0.33;
+  destroyAsteroid(game, asteroid, 60_021);
+  collectShield(game, 60_042);
+  game.step(undefined, 79_901, 0);
+  assert.equal(game.shieldRemainingMs, 141);
+  game.step(undefined, 80_042, 0);
+  assert.equal(game.shieldRemainingMs, 0);
 });

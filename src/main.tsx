@@ -50,7 +50,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
   // Game mutates its own state. Redraw reflects those changes in the Pixi components.
   const [, redraw] = useReducer((previous: number) => previous + 1, 0);
   const lastFrame = useRef(0);
-  const { phase, score, lives } = game;
+  const { phase, score, lives, shieldRemainingMs } = game;
   const playing = phase === 'playing';
   const inRound = playing || phase === 'defeat';
   const joystickRadius = MOBILE_JOYSTICK_RADIUS * scale;
@@ -115,6 +115,7 @@ function Scene({ ready, progress }: { ready: boolean; progress: number }) {
           height={height}
           score={score}
           lives={lives}
+          shieldSeconds={Math.ceil(shieldRemainingMs / 1000)}
           textHeight={hudTextHeight}
           onTextHeightChange={setHudTextHeight}
         />

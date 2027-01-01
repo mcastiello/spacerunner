@@ -13,6 +13,7 @@ import {
 import { useContext, useRef, useState, type ContextType } from 'react';
 import { PLAYER_SIZE } from './game';
 import { gameFont, MenuButton, menuScale } from './intro';
+import { ShieldDisc } from './shield-visual';
 
 const scoreFont = {
   ...gameFont,
@@ -23,6 +24,7 @@ const scoreFont = {
 
 export const SCORE_HUD_FONT_SIZE = 24;
 const hudStyle: TextStyle = { ...scoreFont, fontSize: SCORE_HUD_FONT_SIZE, align: TextAlign.Right };
+const shieldHudStyle: TextStyle = { ...hudStyle, fill: '#60ebff', align: TextAlign.Left };
 const resultLabelStyle: TextStyle = { ...scoreFont, fontSize: 52, align: TextAlign.Center };
 const resultScoreStyle: TextStyle = { ...scoreFont, fontSize: 76, align: TextAlign.Center };
 const shareNoticeStyle: TextStyle = { ...scoreFont, fontSize: 18, align: TextAlign.Center };
@@ -36,6 +38,7 @@ interface ScoreDisplayProps {
 
 interface ScoreHudProps extends ScoreDisplayProps {
   lives: number;
+  shieldSeconds: number;
   textHeight: number;
   onTextHeightChange: (height: number) => void;
 }
@@ -47,11 +50,13 @@ function formatScore(score: number) {
 type HudParent = ContextType<typeof ParentContext>['parent'];
 
 /** Anchors lives and points in screen space so the overlay stays upright in portrait play. */
-export function ScoreHud({ width, height, score, lives, textHeight, onTextHeightChange }: ScoreHudProps) {
+export function ScoreHud({ width, height, score, lives, shieldSeconds, textHeight, onTextHeightChange }: ScoreHudProps) {
   const scale = menuScale(width, height);
   const inset = 16 * scale;
   const iconScale = textHeight / PLAYER_SIZE.width;
-  const spacing = PLAYER_SIZE.height * iconScale + 6;
+  const iconWidth = PLAYER_SIZE.height * iconScale;
+  const spacing = iconWidth + 6;
+  const shieldIconRadius = iconWidth / 2;
 
   function measureScore(parent: HudParent) {
     // Measure after PixiText finishes applying its style so the life icons match the text height.
@@ -75,6 +80,16 @@ export function ScoreHud({ width, height, score, lives, textHeight, onTextHeight
             rotation={-Math.PI / 2}
           />
         ))}
+        {shieldSeconds > 0 && (
+          <PixiContainer y={textHeight + 5} name="shield-hud">
+            <PixiContainer x={shieldIconRadius} y={shieldIconRadius}>
+              <ShieldDisc radius={shieldIconRadius} alpha={0.95} name="shield-hud-icon" />
+            </PixiContainer>
+            <PixiText x={spacing} y={shieldIconRadius} anchorY={0.5} style={shieldHudStyle} name="shield-countdown">
+              {`${shieldSeconds}s`}
+            </PixiText>
+          </PixiContainer>
+        )}
       </PixiContainer>
       <PixiText
         x={width - inset}

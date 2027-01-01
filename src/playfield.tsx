@@ -1,12 +1,13 @@
 import { AnimationContext, BlendModes, PixiContainer, PixiSprite, PixiTilingSprite, type Area, type ParentContext } from '@mcastiello/pixi-reactive';
 import { PixiParticles } from '@mcastiello/pixi-reactive-particles';
 import { useCallback, useContext, useMemo, useState, type ContextType, type ReactNode, type RefObject } from 'react';
-import { explosion, lifePickupGlow, rocketThruster, shipThruster } from './effects';
+import { explosion, lifePickupGlow, rocketThruster, shieldPickupGlow, shipThruster } from './effects';
 import {
   ALIEN_SIZE,
   ASTEROID_CRACK_HITS,
   ASTEROID_SIZE,
   hitBoxes,
+  PLAYER_SHIELD_RADIUS,
   PLAYER_SIZE,
   type Asteroid,
   type CollidableEntity,
@@ -14,7 +15,9 @@ import {
   type Game,
   type LifePickup,
   type PlayerBounds,
+  type ShieldPickup,
 } from './game';
+import { ShieldDisc } from './shield-visual';
 
 export type PlayerContainer = ContextType<typeof ParentContext>['parent'];
 
@@ -45,7 +48,8 @@ const shipContactFilters = { player: [shipContactClasses.alien], alien: [shipCon
 const shipContactWidth = 108;
 const shipContactHeight = 84;
 const asteroidContactInset = 12;
-const lifePickupClassPrefix = 'life-pickup:';
+const pickupClassPrefix = 'pickup:';
+const inactiveShieldTargets = ['shield-no-target'];
 const lifePulsePeriodMs = 2500;
 const maxLifeHaloDiameter = 96;
 
@@ -127,7 +131,9 @@ export function Playfield({ game, ship, viewport, lifeIconHeight }: PlayfieldPro
   const { phase, player, playerAlpha, entities, background } = game;
   const { width, height, portrait, scale } = viewport;
   const playing = phase === 'playing';
-  const lifePickupClasses = entities.filter((entity) => entity.kind === 'life').map((pickup) => `${lifePickupClassPrefix}${pickup.id}`);
+  const pickupClasses = entities
+    .filter((entity) => entity.kind === 'life' || entity.kind === 'shield')
+    .map((pickup) => `${pickupClassPrefix}${pickup.id}`);
   // Remount collision components when their registered geometry needs a new viewport transform.
   const impactLayout = `${width}:${height}:${scale}:${portrait}`;
 
@@ -166,11 +172,12 @@ export function Playfield({ game, ship, viewport, lifeIconHeight }: PlayfieldPro
             zIndex={0}
           />
         </ParticleAnimation>
+        {playing && game.shieldActive && <PlayerShield key={`shield:${impactLayout}`} game={game} />}
         {playing && <Hull key={impactLayout} game={game} entity={player} viewport={viewport} />}
-        {playing && lifePickupClasses.length > 0 && (
-          <PlayerLifeCollector key={`life-collector:${impactLayout}`} game={game} viewport={viewport} pickupClasses={lifePickupClasses} />
+        {playing && pickupClasses.length > 0 && (
+          <PlayerPickupCollector key={`pickup-collector:${impactLayout}`} game={game} viewport={viewport} pickupClasses={pickupClasses} />
         )}
-        {playing && !game.playerInvulnerable && (
+        {playing && !game.playerInvulnerable && !game.shieldActive && (
           <ShipContact key={`contact:${impactLayout}`} game={game} entity={player} viewport={viewport} />
         )}
       </PixiContainer>
@@ -179,6 +186,9 @@ export function Playfield({ game, ship, viewport, lifeIconHeight }: PlayfieldPro
         if (entity.kind === 'life') {
           return <LifePickupActor key={`${entity.id}:${impactLayout}`} pickup={entity} height={lifeIconHeight} portrait={portrait} />;
         }
+        if (entity.kind === 'shield') {
+          return <ShieldPickupActor key={`${entity.id}:${impactLayout}`} pickup={entity} radius={lifeIconHeight / 2} />;
+        }
         return <Actor key={entity.id} entity={entity} game={game} viewport={viewport} impactLayout={impactLayout} />;
       })}
     </PixiContainer>
@@ -186,7 +196,7 @@ export function Playfield({ game, ship, viewport, lifeIconHeight }: PlayfieldPro
 }
 
 interface ActorProps {
-  entity: Exclude<Entity, { kind: 'player' | 'life' }>;
+  entity: Exclude<Entity, { kind: 'player' | 'life' | 'shield' }>;
   game: Game;
   viewport: Viewport;
   impactLayout: string;
@@ -252,21 +262,77 @@ function LifePickupActor({ pickup, height, portrait }: LifePickupActorProps) {
         tint={tint}
         zIndex={2}
         onAdded={() => setAttached(true)}
-        impactClassName={`${lifePickupClassPrefix}${pickup.id}`}
+        impactClassName={`${pickupClassPrefix}${pickup.id}`}
         detectImpacts={attached}
       />
     </PixiContainer>
   );
 }
 
-interface PlayerLifeCollectorProps {
+function ShieldPickupActor({ pickup, radius }: { pickup: ShieldPickup; radius: number }) {
+  return (
+    <PixiContainer x={pickup.x} y={pickup.y} name="shield" zIndex={pickup.id + 3}>
+      <PixiParticles textures="particle" config={shieldPickupGlow} zIndex={0} />
+      <ShieldDisc radius={radius} name="shield-pickup-disc" zIndex={1} />
+      <ShieldImpactArea radius={radius} impactClassName={`${pickupClassPrefix}${pickup.id}`} />
+    </PixiContainer>
+  );
+}
+
+/** Shares the circular shield's bounds with ImpactContext using an attached, transparent sprite. */
+function ShieldImpactArea({ radius, impactClassName, impactFilter, onImpact }: {
+  radius: number;
+  impactClassName: string;
+  impactFilter?: string[];
+  onImpact?: (sources: string[]) => void;
+}) {
+  const [attached, setAttached] = useState(false);
+  return (
+    <PixiSprite
+      texture="particle"
+      anchorX={0.5}
+      anchorY={0.5}
+      width={radius * 2}
+      height={radius * 2}
+      alpha={0}
+      onAdded={() => setAttached(true)}
+      impactClassName={impactClassName}
+      impactFilter={impactFilter}
+      detectImpacts={attached}
+      onImpact={onImpact}
+    />
+  );
+}
+
+/** Reports threats entering the bubble's bounds for the simulation's circular contact check. */
+function PlayerShield({ game }: { game: Game }) {
+  const { id } = game.player;
+  const threatClasses = game.entities
+    .filter((entity) => entity.kind === 'alien' || entity.kind === 'torpedo')
+    .map((entity) => String(entity.id));
+  const reportImpact = useCallback((sources: string[]) => game.reportShieldImpact(id, sources), [game, id]);
+
+  return (
+    <PixiContainer x={PLAYER_SIZE.width / 2} y={PLAYER_SIZE.height / 2} name="player-shield" zIndex={0}>
+      <ShieldDisc radius={PLAYER_SHIELD_RADIUS} alpha={0.38} name="shield-bubble" />
+      <ShieldImpactArea
+        radius={PLAYER_SHIELD_RADIUS}
+        impactClassName="shield-bubble"
+        impactFilter={threatClasses.length > 0 ? threatClasses : inactiveShieldTargets}
+        onImpact={reportImpact}
+      />
+    </PixiContainer>
+  );
+}
+
+interface PlayerPickupCollectorProps {
   game: Game;
   viewport: Viewport;
   pickupClasses: string[];
 }
 
-/** Lets lives touch the player's hull even while damaging collisions are disabled. */
-function PlayerLifeCollector({ game, viewport, pickupClasses }: PlayerLifeCollectorProps) {
+/** Collects power-ups with the player's hull, including during respawn immunity. */
+function PlayerPickupCollector({ game, viewport, pickupClasses }: PlayerPickupCollectorProps) {
   const { portrait, scale } = viewport;
   const { id } = game.player;
   const [attached, setAttached] = useState(false);
@@ -278,8 +344,8 @@ function PlayerLifeCollector({ game, viewport, pickupClasses }: PlayerLifeCollec
   }, PLAYER_SIZE.width, portrait, scale), [portrait, scale]);
   const reportPickup = useCallback((sources: string[]) => {
     for (const source of sources) {
-      if (source.startsWith(lifePickupClassPrefix)) {
-        game.reportLifePickup(Number(source.slice(lifePickupClassPrefix.length)), id);
+      if (source.startsWith(pickupClassPrefix)) {
+        game.reportPickup(Number(source.slice(pickupClassPrefix.length)), id);
       }
     }
   }, [game, id]);
@@ -290,7 +356,7 @@ function PlayerLifeCollector({ game, viewport, pickupClasses }: PlayerLifeCollec
       texture={hulls.player.texture}
       alpha={0}
       onAdded={() => setAttached(true)}
-      impactClassName="life-collector"
+      impactClassName="pickup-collector"
       impactArea={attached ? impactArea : undefined}
       impactFilter={pickupClasses}
       detectImpacts={attached}

@@ -40,6 +40,14 @@ export const lifePickupGlow: ParticleEmitterConfig = {
   spawnCircle: { x: 0, y: 0, r: 5 },
 };
 
+/** Highlights a shield pickup with a short blue trail behind its flight path. */
+export const shieldPickupGlow: ParticleEmitterConfig = {
+  ...lifePickupGlow,
+  scale: { start: 0.6, end: 0.15 },
+  color: { start: 'a8edff', end: '237aff' },
+  speed: { start: 145, end: 50 },
+};
+
 /** Shares timing with the game so the explosion is removed once its last particles have faded. */
 export const explosion: ParticleEmitterConfig = {
   alpha: { start: 0.8, end: 0.1 },

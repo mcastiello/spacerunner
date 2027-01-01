@@ -1,25 +1,7 @@
 import { Circle, FillStyle, PixiContainer, PixiGraphics, PointerContext, ShapeTexture } from '@mcastiello/pixi-reactive';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import type { Game } from './game';
-
-const gradientSize = 128;
-
-/** Builds a tintable alpha gradient whose fade starts at a fraction of the radius. */
-function createGradientTexture(innerRadius: number, innerOpacity: number, edgeOpacity: number) {
-  const canvas = document.createElement('canvas');
-  canvas.width = gradientSize;
-  canvas.height = gradientSize;
-  const context = canvas.getContext('2d');
-  if (!context) return;
-
-  const center = gradientSize / 2;
-  const gradient = context.createRadialGradient(center, center, center * innerRadius, center, center, center);
-  gradient.addColorStop(0, `rgba(255, 255, 255, ${innerOpacity})`);
-  gradient.addColorStop(1, `rgba(255, 255, 255, ${edgeOpacity})`);
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, gradientSize, gradientSize);
-  return canvas.toDataURL();
-}
+import { createGradientTexture, GRADIENT_TEXTURE_SIZE } from './gradient-texture';
 
 interface MobileJoystickProps {
   x: number;
@@ -40,8 +22,8 @@ export function MobileJoystick({ x, y, radius, game }: MobileJoystickProps) {
   const deltaY = active ? pointer.y - y : 0;
   const distance = Math.hypot(deltaX, deltaY);
   const thumbRadius = radius / 2;
-  const baseGradientScale = radius * 2 / gradientSize;
-  const thumbGradientScale = thumbRadius * 2 / gradientSize;
+  const baseGradientScale = radius * 2 / GRADIENT_TEXTURE_SIZE;
+  const thumbGradientScale = thumbRadius * 2 / GRADIENT_TEXTURE_SIZE;
   // Clamp the drawn thumb to the base rim while preserving the pointer's direction for movement.
   const maxOffset = radius - thumbRadius;
   const scale = distance > maxOffset ? maxOffset / distance : 1;

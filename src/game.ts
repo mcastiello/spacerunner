@@ -36,16 +36,19 @@ export interface Asteroid extends EntityPosition {
   startX: number;
 }
 
-/** The pickup's center follows the asteroid's path after the explosion. */
 export type LifePickup = EntityPosition & { kind: 'life' };
+export type ShieldPickup = EntityPosition & { kind: 'shield' };
+/** Pickups follow the asteroid's path from their center. */
+export type Pickup = LifePickup | ShieldPickup;
 
 type ShipOrMissile = Player | Alien | Missile;
 export type CollidableEntity = ShipOrMissile | Asteroid;
-export type Entity = CollidableEntity | Explosion | LifePickup;
+export type Entity = CollidableEntity | Explosion | Pickup;
 
 type Control = 'ArrowLeft' | 'ArrowUp' | 'ArrowRight' | 'ArrowDown' | ' ';
 
 export const PLAYER_SIZE: Readonly<PlayerBounds> = { width: 140, height: 118 };
+export const PLAYER_SHIELD_RADIUS = Math.ceil(Math.hypot(PLAYER_SIZE.width, PLAYER_SIZE.height) / 2) + 12;
 export const ALIEN_SIZE: Readonly<PlayerBounds> = { width: 140, height: 115 };
 export const ASTEROID_SIZE = 144;
 export const ASTEROID_CRACK_HITS = 12;
@@ -58,8 +61,10 @@ const PLAYER_SPEED = 5;
 const STARTING_LIVES = 3;
 const MAX_LIVES = 5;
 const LIFE_DROP_CHANCE = 0.33;
-// Allow the pickup's gold trail to clear the edge before removing its emitter.
-const LIFE_PICKUP_EXIT_MARGIN = 64;
+const SHIELD_DROP_CHANCE = 0.33;
+const SHIELD_DURATION_MS = 20_000;
+// Allow the particle trail to clear the edge before removing a pickup.
+const PICKUP_EXIT_MARGIN = 64;
 const RESPAWN_ENTRY_DURATION = 600;
 const RESPAWN_INVULNERABILITY_DURATION = 5000;
 const RESPAWN_BLINK_INTERVAL = 200;
@@ -118,12 +123,15 @@ export class Game {
   phase: Phase = 'intro';
   score = 0;
   lives = STARTING_LIVES;
+  shieldRemainingMs = 0;
   player: Player = { kind: 'player', id: 0, x: PLAYER_START_X, y: 241 };
   readonly entities: Entity[] = [];
   readonly background = { galaxy: 0, slowStars: 0, fastStars: 0 };
 
   private readonly impactTargets = new Map<number, Set<number>>();
-  private readonly lifeContacts = new Map<number, number>();
+  private readonly pickupContacts = new Map<number, number>();
+  private readonly shieldContacts = new Set<number>();
+  private shieldExpiresAt?: number;
   private readonly availableAliens: Alien[] = [];
   private readonly availableMissiles: Missile[] = [];
   private readonly alienEntryBands: number[] = [];
@@ -152,6 +160,10 @@ export class Game {
     return this.respawn !== undefined;
   }
 
+  get shieldActive(): boolean {
+    return this.shieldRemainingMs > 0;
+  }
+
   private get playerEntering(): boolean {
     return this.respawn !== undefined && this.respawn.elapsed < RESPAWN_ENTRY_DURATION;
   }
@@ -162,6 +174,7 @@ export class Game {
 
     this.score = 0;
     this.lives = STARTING_LIVES;
+    this.clearShield();
     this.alienEntryBands.length = 0;
     this.alienFireElapsed = 0;
     this.playerStartX = mobile ? MOBILE_PLAYER_START_X : PLAYER_START_X;
@@ -181,7 +194,8 @@ export class Game {
     this.portrait = portrait;
     this.scale = scale;
     this.impactTargets.clear();
-    this.lifeContacts.clear();
+    this.pickupContacts.clear();
+    this.shieldContacts.clear();
   }
 
   backToIntro(): void {
@@ -192,7 +206,7 @@ export class Game {
    * Advance movement and effects before the next scene redraw. The defeat phase still runs
    * this step so the final explosion and remaining actors can animate until results.
    * @param playerBounds Size in playfield units, including the exhaust when measured.
-   * @param now Current monotonic time in milliseconds, used for the respawn timeline.
+   * @param now Current monotonic time in milliseconds for respawn and shield timing.
    * @param elapsedMs Frame delta in milliseconds, used for alien travel, effects, and firing difficulty.
    */
   step(playerBounds: PlayerBounds = PLAYER_SIZE, now = performance.now(), elapsedMs = FRAME_DURATION): void {
@@ -200,6 +214,7 @@ export class Game {
 
     if (this.phase === 'playing') this.alienFireElapsed += elapsedMs;
     this.advanceRespawn(now);
+    this.advanceShield(now);
     this.background.galaxy -= 0.05;
     this.background.slowStars -= 1;
     this.background.fastStars -= 15;
@@ -212,7 +227,7 @@ export class Game {
     for (let index = this.entities.length - 1; index >= 0; index--) {
       const entity = this.entities[index];
       if (entity.kind === 'alien') entity.x -= alienTravel;
-      if (entity.kind === 'life') this.advanceLifePickup(entity, asteroidTravel);
+      if (entity.kind === 'life' || entity.kind === 'shield') this.advancePickup(entity, asteroidTravel, now);
       if (entity.kind === 'explosion') {
         // Match the emitter and particle lifetimes so finished effects leave the scene.
         entity.remainingMs -= elapsedMs;
@@ -220,7 +235,8 @@ export class Game {
       }
     }
 
-    this.lifeContacts.clear();
+    this.pickupContacts.clear();
+    if (this.shieldActive) this.resolveShieldImpacts(now);
 
     // Impacts can remove the current entity or append an explosion during this pass.
     for (const entity of this.entities) {
@@ -306,9 +322,21 @@ export class Game {
   }
 
   /** Queue contact reported by the current player's dedicated pickup collider. */
-  reportLifePickup(pickupId: number, playerId: number): void {
+  reportPickup(pickupId: number, playerId: number): void {
     if (this.phase === 'playing' && this.player.id === playerId) {
-      this.lifeContacts.set(pickupId, playerId);
+      this.pickupContacts.set(pickupId, playerId);
+    }
+  }
+
+  /** Track enemy overlaps reported by the shield's broad ImpactContext collider. */
+  reportShieldImpact(playerId: number, sources: string[]): void {
+    if (this.phase !== 'playing' || !this.shieldActive || this.player.id !== playerId) return;
+
+    const reported = new Set(sources.map(Number));
+    for (const entity of this.entities) {
+      if ((entity.kind === 'alien' || entity.kind === 'torpedo') && reported.has(entity.id)) {
+        this.shieldContacts.add(entity.id);
+      }
     }
   }
 
@@ -319,6 +347,7 @@ export class Game {
     this.alienSpawnTimer = undefined;
     this.defeatTimer = undefined;
     this.respawn = undefined;
+    this.clearShield();
     this.clearEntities();
     this.availableAliens.length = 0;
     this.availableMissiles.length = 0;
@@ -355,6 +384,7 @@ export class Game {
         break;
       case 'asteroid':
       case 'life':
+      case 'shield':
       case 'explosion':
         break;
     }
@@ -382,18 +412,20 @@ export class Game {
     const targets = this.impactTargets.get(source.id);
     if (!targets) return;
     this.impactTargets.delete(source.id);
-    if (source.kind === 'asteroid' || source.kind === 'explosion' || source.kind === 'life') return;
-    if (this.playerInvulnerable && source.kind === 'player') return;
+    if (source.kind === 'asteroid' || source.kind === 'explosion' || source.kind === 'life' || source.kind === 'shield') return;
+    const playerProtected = this.playerInvulnerable || this.shieldActive;
+    if (playerProtected && source.kind === 'player') return;
 
-    // Choose the first eligible target in entity order, skipping friendly-fire pairs and immune players.
+    // Choose the first eligible target after shield contacts have been resolved.
     const target = this.entities.find((entity): entity is CollidableEntity =>
       entity.kind !== 'explosion'
         && entity.kind !== 'life'
+        && entity.kind !== 'shield'
         && targets.has(entity.id)
         && (entity.kind === 'asteroid'
           ? source.kind === 'rocket' || source.kind === 'player'
           : entity.kind !== friendlyMissilePairs[source.kind])
-        && !(this.playerInvulnerable && entity.kind === 'player'),
+        && !(playerProtected && entity.kind === 'player'),
     );
     if (!target) return;
 
@@ -401,7 +433,7 @@ export class Game {
       // Award a lethal ram before the player's impact can freeze the final score.
       const destroyed = this.damageAsteroid(target, source.kind === 'player' ? 3 : 1);
       this.impact(source, now);
-      if (destroyed) this.tryDropLife(target.x, target.y);
+      if (destroyed) this.tryDropPickup(target.x, target.y);
       return;
     }
 
@@ -480,22 +512,76 @@ export class Game {
     return true;
   }
 
-  private tryDropLife(x: number, y: number): void {
-    if (this.phase === 'playing' && this.lives < MAX_LIVES && Math.random() < LIFE_DROP_CHANCE) {
+  /** A 66% drop roll selects one pickup. A capped life roll awards a shield. */
+  private tryDropPickup(x: number, y: number): void {
+    if (this.phase !== 'playing') return;
+
+    const roll = Math.random();
+    if (roll < LIFE_DROP_CHANCE && this.lives < MAX_LIVES) {
       this.entities.push({ kind: 'life', id: this.nextId++, x, y });
+    } else if (roll < LIFE_DROP_CHANCE + SHIELD_DROP_CHANCE) {
+      this.entities.push({ kind: 'shield', id: this.nextId++, x, y });
     }
   }
 
-  /** Resolve pickup contact before combat so a life collected on this frame can help. */
-  private advanceLifePickup(pickup: LifePickup, travel: number): void {
-    if (this.phase === 'playing' && this.lifeContacts.get(pickup.id) === this.player.id) {
-      this.lives = Math.min(MAX_LIVES, this.lives + 1);
+  /** Resolve pickups before combat so protection begins on the collection frame. */
+  private advancePickup(pickup: Pickup, travel: number, now: number): void {
+    if (this.phase === 'playing' && this.pickupContacts.get(pickup.id) === this.player.id) {
+      if (pickup.kind === 'life') {
+        this.lives = Math.min(MAX_LIVES, this.lives + 1);
+      } else {
+        this.shieldExpiresAt = now + SHIELD_DURATION_MS;
+        this.shieldRemainingMs = SHIELD_DURATION_MS;
+      }
       this.remove(pickup);
       return;
     }
 
     pickup.x -= travel;
-    if (pickup.x <= -LIFE_PICKUP_EXIT_MARGIN) this.remove(pickup);
+    if (pickup.x <= -PICKUP_EXIT_MARGIN) this.remove(pickup);
+  }
+
+  private advanceShield(now: number): void {
+    if (this.shieldExpiresAt === undefined) return;
+
+    this.shieldRemainingMs = Math.max(0, this.shieldExpiresAt - now);
+    if (!this.shieldActive) this.clearShield();
+  }
+
+  private clearShield(): void {
+    this.shieldExpiresAt = undefined;
+    this.shieldRemainingMs = 0;
+    this.shieldContacts.clear();
+  }
+
+  private resolveShieldImpacts(now: number): void {
+    const { id, x, y } = this.player;
+    const centerX = x + PLAYER_SIZE.width / 2;
+    const centerY = y + PLAYER_SIZE.height / 2;
+    const playerTargets = this.impactTargets.get(id);
+    const radius = PLAYER_SHIELD_RADIUS;
+
+    for (let index = this.entities.length - 1; index >= 0; index--) {
+      const enemy = this.entities[index];
+      if (enemy.kind !== 'alien' && enemy.kind !== 'torpedo') continue;
+
+      const hullContact = playerTargets?.has(enemy.id) || this.impactTargets.get(enemy.id)?.has(id);
+      if (!hullContact) {
+        if (!this.shieldContacts.has(enemy.id)) continue;
+
+        const box = hitBoxes[enemy.kind];
+        const left = enemy.x + box.x;
+        const top = enemy.y + box.y;
+        const dx = Math.max(left - centerX, centerX - left - box.width, 0);
+        const dy = Math.max(top - centerY, centerY - top - box.height, 0);
+        // Keep candidates in the square broad phase so they can reach the circle on a later frame.
+        if (dx > radius || dy > radius) this.shieldContacts.delete(enemy.id);
+        if (dx * dx + dy * dy > radius * radius) continue;
+      }
+
+      this.score += enemy.kind === 'alien' ? 10 : 1;
+      this.impact(enemy, now);
+    }
   }
 
   private placePlayer(x: number): void {
@@ -528,6 +614,7 @@ export class Game {
   /** Freeze the score, cancel spawns and firing, and show the final explosion before results. */
   private defeat(): void {
     this.phase = 'defeat';
+    this.clearShield();
     this.stopMoving();
     this.joystickMovement = undefined;
     this.stopJoystickFire();
@@ -673,6 +760,7 @@ export class Game {
    */
   private recycle(entity: Entity): void {
     this.impactTargets.delete(entity.id);
+    this.shieldContacts.delete(entity.id);
     if (entity.kind === 'asteroid') {
       this.asteroid = undefined;
     } else if (entity.kind === 'alien') {
@@ -687,6 +775,7 @@ export class Game {
     for (const entity of this.entities) this.recycle(entity);
     this.entities.length = 0;
     this.impactTargets.clear();
-    this.lifeContacts.clear();
+    this.pickupContacts.clear();
+    this.shieldContacts.clear();
   }
 }
