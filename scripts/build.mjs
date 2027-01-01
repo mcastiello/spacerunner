@@ -10,7 +10,7 @@ const development = argv.includes('--dev');
 
 await rm(outdir, { recursive: true, force: true });
 await Promise.all(
-  ['index.html', 'assets', 'css'].map((path) =>
+  ['index.html', 'manifest.webmanifest', 'assets', 'css'].map((path) =>
     cp(join(root, path), join(outdir, path), { recursive: true }),
   ),
 );
