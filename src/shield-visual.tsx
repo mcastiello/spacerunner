@@ -1,5 +1,6 @@
-import { PixiSprite } from '@mcastiello/pixi-reactive';
+import { PixiContainer, PixiSprite } from '@mcastiello/pixi-reactive';
 import { createGradientTexture } from './gradient-texture';
+import { ShieldRipple } from './shield-ripple';
 
 export const shieldTextureName = 'shield-gradient';
 
@@ -20,18 +21,20 @@ interface ShieldDiscProps {
   zIndex?: number;
 }
 
-/** Shares a translucent blue fill and a brighter, 90%-opaque rim across all shield sizes. */
+/** Pairs the shield gradient with an animated rim for the pickup, HUD, and bubble. */
 export function ShieldDisc({ radius, name, zIndex }: ShieldDiscProps) {
   return (
-    <PixiSprite
-      texture={shieldTextureName}
-      name={name}
-      zIndex={zIndex}
-      anchorX={0.5}
-      anchorY={0.5}
-      width={radius * 2}
-      height={radius * 2}
-      tint={0x329dff}
-    />
+    <PixiContainer zIndex={zIndex} sortableChildren>
+      <PixiSprite
+        texture={shieldTextureName}
+        name={name}
+        anchorX={0.5}
+        anchorY={0.5}
+        width={radius * 2}
+        height={radius * 2}
+        tint={0x329dff}
+      />
+      <ShieldRipple radius={radius} />
+    </PixiContainer>
   );
 }
