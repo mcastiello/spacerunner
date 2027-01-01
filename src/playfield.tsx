@@ -149,7 +149,9 @@ export function Playfield({ game, ship, viewport }: PlayfieldProps) {
           />
         </ParticleAnimation>
         {playing && <Hull key={impactLayout} game={game} entity={player} viewport={viewport} />}
-        {playing && <ShipContact key={`contact:${impactLayout}`} game={game} entity={player} viewport={viewport} />}
+        {playing && !game.playerInvulnerable && (
+          <ShipContact key={`contact:${impactLayout}`} game={game} entity={player} viewport={viewport} />
+        )}
       </PixiContainer>
       {entities.map((entity) => entity.kind !== 'player' && (
         <Actor key={entity.id} entity={entity} game={game} viewport={viewport} impactLayout={impactLayout} />
@@ -171,7 +173,7 @@ function Actor({ entity, game, viewport, impactLayout }: ActorProps) {
     <PixiContainer x={x} y={y} name={kind} zIndex={id + 3}>
       {kind === 'rocket' && <PixiParticles textures="particle" config={rocketThruster} zIndex={0} />}
       {kind !== 'explosion' && <Hull key={impactLayout} game={game} entity={entity} viewport={viewport} />}
-      {kind === 'alien' && game.phase === 'playing' && (
+      {kind === 'alien' && game.phase === 'playing' && !game.playerInvulnerable && (
         <ShipContact key={`contact:${impactLayout}`} game={game} entity={entity} viewport={viewport} />
       )}
       {kind === 'explosion' && <PixiParticles textures="particle" config={explosion} />}
@@ -207,7 +209,8 @@ interface ShipContactProps {
  * ship type. The alien reports its own spawn ID as the source of the impact.
  *
  * The alpha-zero sprite supplies texture bounds as soon as it attaches, even for a
- * stationary ship. Both contact areas are inactive during player respawn immunity.
+ * stationary ship. Contact sprites unmount during respawn immunity so they
+ * measure fresh bounds when collisions resume.
  */
 function ShipContact({ game, entity, viewport }: ShipContactProps) {
   const { id, kind } = entity;
@@ -223,15 +226,16 @@ function ShipContact({ game, entity, viewport }: ShipContactProps) {
     height: shipContactHeight,
   }, size.width, portrait, scale), [size, portrait, scale]);
 
+  // Omit local offsets initially so ImpactContext registers only measured world bounds.
   return (
     <PixiSprite
       texture={hulls[kind].texture}
       alpha={0}
       onAdded={() => setAttached(true)}
-      impactArea={impactArea}
+      impactArea={attached ? impactArea : undefined}
       impactClassName={shipContactClasses[kind]}
       impactFilter={shipContactFilters[kind]}
-      detectImpacts={attached && !game.playerInvulnerable}
+      detectImpacts={attached}
       onImpact={kind === 'alien' ? reportContact : undefined}
     />
   );
