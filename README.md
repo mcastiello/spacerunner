@@ -1,4 +1,4 @@
-# Space Runner
+# ![Space Runner](./assets/title.png)
 
 This is a simple shoot-em-up game that I created for a technical test for **Play'n'Go**.
 
