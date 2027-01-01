@@ -60,8 +60,8 @@ const MOBILE_PLAYER_START_X = MOBILE_JOYSTICK_INSET + MOBILE_JOYSTICK_RADIUS + 2
 const PLAYER_SPEED = 5;
 const STARTING_LIVES = 3;
 const MAX_LIVES = 5;
-const LIFE_DROP_CHANCE = 0.33;
-const SHIELD_DROP_CHANCE = 0.33;
+const SHIELD_DROP_MAX_ROLL = 33;
+const LIFE_DROP_MAX_ROLL = 66;
 const SHIELD_DURATION_MS = 20_000;
 // Allow the particle trail to clear the edge before removing a pickup.
 const PICKUP_EXIT_MARGIN = 64;
@@ -512,15 +512,15 @@ export class Game {
     return true;
   }
 
-  /** A 66% drop roll selects one pickup. A capped life roll awards a shield. */
+  /** Roll once from 1 to 100 to select at most one asteroid pickup. */
   private tryDropPickup(x: number, y: number): void {
     if (this.phase !== 'playing') return;
 
-    const roll = Math.random();
-    if (roll < LIFE_DROP_CHANCE && this.lives < MAX_LIVES) {
-      this.entities.push({ kind: 'life', id: this.nextId++, x, y });
-    } else if (roll < LIFE_DROP_CHANCE + SHIELD_DROP_CHANCE) {
+    const roll = Math.floor(Math.random() * 100) + 1;
+    if (roll <= SHIELD_DROP_MAX_ROLL) {
       this.entities.push({ kind: 'shield', id: this.nextId++, x, y });
+    } else if (roll <= LIFE_DROP_MAX_ROLL) {
+      this.entities.push({ kind: 'life', id: this.nextId++, x, y });
     }
   }
 

@@ -930,13 +930,24 @@ function findLifePickup(game) {
   return game.entities.find((entity) => entity.kind === 'life');
 }
 
+function createLifeDrop(t) {
+  let roll = 0;
+  t.mock.method(Math, 'random', () => roll);
+  const playfield = createGame(t);
+  const { game } = playfield;
+  const asteroid = spawnFirstAsteroid(game);
+  roll = 0.5;
+  destroyAsteroid(game, asteroid);
+  return playfield;
+}
+
 test('a life drops at the asteroid explosion center and travels offscreen at asteroid speed', (t) => {
   let roll = 0;
   t.mock.method(Math, 'random', () => roll);
   const { game } = createGame(t);
   const asteroid = spawnFirstAsteroid(game);
   asteroid.x = 500;
-  roll = 0.329999;
+  roll = 0.659999;
   destroyAsteroid(game, asteroid);
 
   const pickup = findLifePickup(game);
@@ -956,27 +967,30 @@ test('a life drops at the asteroid explosion center and travels offscreen at ast
   assert.equal(game.lives, 3);
 });
 
-for (const { title, roll, lives, pickups } of [
-  { title: 'a life roll drops only one life', roll: 0.329999, lives: 3, pickups: ['life'] },
-  { title: 'a shield roll drops only one shield', roll: 0.33, lives: 3, pickups: ['shield'] },
-  { title: 'a shield can drop at five lives', roll: 0.659999, lives: 5, pickups: ['shield'] },
-  { title: 'a roll of 0.66 drops nothing', roll: 0.66, lives: 3, pickups: [] },
-  { title: 'a life roll drops a shield at five lives', roll: 0.329999, lives: 5, pickups: ['shield'] },
-  { title: 'a roll of 0.66 still drops nothing at five lives', roll: 0.66, lives: 5, pickups: [] },
+for (const { roll, lives, pickup } of [
+  { roll: 1, lives: 3, pickup: 'shield' },
+  { roll: 33, lives: 3, pickup: 'shield' },
+  { roll: 34, lives: 3, pickup: 'life' },
+  { roll: 66, lives: 3, pickup: 'life' },
+  { roll: 67, lives: 3 },
+  { roll: 100, lives: 3 },
+  { roll: 33, lives: 5, pickup: 'shield' },
+  { roll: 34, lives: 5, pickup: 'life' },
+  { roll: 67, lives: 5 },
 ]) {
-  test(title, (t) => {
+  test(`asteroid roll ${roll} at ${lives} lives yields ${pickup ?? 'no pickup'}`, (t) => {
     let rollValue = 0;
     const random = t.mock.method(Math, 'random', () => rollValue);
     const { game } = createGame(t);
     const asteroid = spawnFirstAsteroid(game);
-    rollValue = roll;
+    rollValue = (roll - 0.5) / 100;
     game.lives = lives;
     const randomCalls = random.mock.callCount();
     destroyAsteroid(game, asteroid);
 
     assert.deepEqual(
       game.entities.filter(({ kind }) => kind === 'life' || kind === 'shield').map(({ kind }) => kind),
-      pickups,
+      pickup ? [pickup] : [],
     );
     assert.equal(random.mock.callCount(), randomCalls + 1);
     assert.equal(game.score, 100);
@@ -985,10 +999,7 @@ for (const { title, roll, lives, pickups } of [
 }
 
 test('only current player contact collects a life and repeat reports cannot add more lives', (t) => {
-  t.mock.method(Math, 'random', () => 0);
-  const { game, runNextTimeout, runTimeout } = createGame(t);
-  const asteroid = spawnFirstAsteroid(game);
-  destroyAsteroid(game, asteroid);
+  const { game, runNextTimeout, runTimeout } = createLifeDrop(t);
   const pickup = findLifePickup(game);
   assert.ok(pickup);
 
@@ -1019,10 +1030,7 @@ test('only current player contact collects a life and repeat reports cannot add 
 });
 
 test('a life can be collected during respawn immunity with the replacement ship', (t) => {
-  t.mock.method(Math, 'random', () => 0);
-  const { game, runNextTimeout, runTimeout } = createGame(t);
-  const asteroid = spawnFirstAsteroid(game);
-  destroyAsteroid(game, asteroid);
+  const { game, runNextTimeout, runTimeout } = createLifeDrop(t);
   const pickup = findLifePickup(game);
   assert.ok(pickup);
 
@@ -1049,11 +1057,7 @@ test('a life can be collected during respawn immunity with the replacement ship'
 });
 
 test('collecting a life never raises the counter beyond five', (t) => {
-  t.mock.method(Math, 'random', () => 0);
-  const { game } = createGame(t);
-  const asteroid = spawnFirstAsteroid(game);
-  game.lives = 4;
-  destroyAsteroid(game, asteroid);
+  const { game } = createLifeDrop(t);
   const pickup = findLifePickup(game);
   assert.ok(pickup);
 
@@ -1078,14 +1082,10 @@ function collectShield(game, now) {
 }
 
 function createShieldDrop(t) {
-  let roll = 0;
-  t.mock.method(Math, 'random', () => roll);
+  t.mock.method(Math, 'random', () => 0);
   const playfield = createGame(t);
   const { game } = playfield;
-  const asteroid = spawnFirstAsteroid(game);
-  roll = 0.33;
-  destroyAsteroid(game, asteroid);
-  roll = 0;
+  destroyAsteroid(game, spawnFirstAsteroid(game));
   return playfield;
 }
 
@@ -1222,13 +1222,9 @@ test('a threat in the shield square corner can hit the circle later without a se
 });
 
 test('another shield refreshes the timer and the shield prevents asteroid ram damage', (t) => {
-  let roll = 0;
-  t.mock.method(Math, 'random', () => roll);
+  t.mock.method(Math, 'random', () => 0);
   const { game } = createGame(t, { width: 6000 });
-  const firstAsteroid = spawnFirstAsteroid(game);
-  roll = 0.33;
-  destroyAsteroid(game, firstAsteroid);
-  roll = 0;
+  destroyAsteroid(game, spawnFirstAsteroid(game));
   advanceGame(game, 29_879, 30_020);
   collectShield(game, 59_900);
 
@@ -1241,7 +1237,6 @@ test('another shield refreshes the timer and the shield prevents asteroid ram da
   assert.equal(asteroid.hits, 0);
   assert.equal(game.lives, 3);
 
-  roll = 0.33;
   destroyAsteroid(game, asteroid, 60_021);
   collectShield(game, 60_042);
   game.step(undefined, 79_901, 0);
