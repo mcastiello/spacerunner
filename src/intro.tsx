@@ -6,7 +6,6 @@ import {
   PixiContainer,
   PixiGraphics,
   PixiSprite,
-  PixiText,
   PixiTilingSprite,
   Rectangle,
   TextAlign,
@@ -16,6 +15,7 @@ import {
 import { PixiParticles } from '@mcastiello/pixi-reactive-particles';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { hyperspace } from './effects';
+import { GameText, type GameTextStyle } from './game-text';
 import { ParticleAnimation } from './playfield';
 
 export const gameFont = {
@@ -23,7 +23,7 @@ export const gameFont = {
   fontWeight: FontWeight.Bold,
 } satisfies TextStyle;
 
-const buttonStyle: TextStyle = {
+const buttonStyle: GameTextStyle = {
   ...gameFont,
   fontSize: 36,
   fill: 'white',
@@ -51,9 +51,9 @@ export function MenuButton({ label, x, y, scale, zIndex, onClick }: MenuButtonPr
   return (
     <PixiContainer x={x - 100 * scale} y={y - 50 * scale} scaleX={scale} scaleY={scale} zIndex={zIndex}>
       <PixiSprite texture="button" interactive cursor={CursorType.Pointer} onPointerTap={onClick} zIndex={0} />
-      <PixiText x={100} y={50} anchorX={0.5} anchorY={0.5} style={buttonStyle} zIndex={1}>
+      <GameText x={100} y={50} anchorX={0.5} anchorY={0.5} style={buttonStyle} zIndex={1}>
         {label}
-      </PixiText>
+      </GameText>
     </PixiContainer>
   );
 }

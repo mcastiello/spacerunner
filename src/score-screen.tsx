@@ -3,7 +3,6 @@ import {
   PixiContainer,
   PixiGraphics,
   PixiSprite,
-  PixiText,
   Rectangle,
   TextAlign,
   TextureContext,
@@ -12,6 +11,7 @@ import {
 } from '@mcastiello/pixi-reactive';
 import { useContext, useRef, useState, type ContextType } from 'react';
 import { PLAYER_SIZE } from './game';
+import { GameText, TEXT_RASTER_SCALE, type GameTextStyle } from './game-text';
 import { gameFont, MenuButton, menuScale } from './intro';
 import { ShieldDisc } from './shield-visual';
 
@@ -23,11 +23,11 @@ const scoreFont = {
 } satisfies TextStyle;
 
 export const SCORE_HUD_FONT_SIZE = 24;
-const hudStyle: TextStyle = { ...scoreFont, fontSize: SCORE_HUD_FONT_SIZE, align: TextAlign.Right };
-const shieldHudStyle: TextStyle = { ...hudStyle, fill: '#60ebff', align: TextAlign.Left };
-const resultLabelStyle: TextStyle = { ...scoreFont, fontSize: 52, align: TextAlign.Center };
-const resultScoreStyle: TextStyle = { ...scoreFont, fontSize: 76, align: TextAlign.Center };
-const shareNoticeStyle: TextStyle = { ...scoreFont, fontSize: 18, align: TextAlign.Center };
+const hudStyle: GameTextStyle = { ...scoreFont, fontSize: SCORE_HUD_FONT_SIZE, align: TextAlign.Right };
+const shieldHudStyle: GameTextStyle = { ...hudStyle, fill: '#60ebff', align: TextAlign.Left };
+const resultLabelStyle: GameTextStyle = { ...scoreFont, fontSize: 52, align: TextAlign.Center };
+const resultScoreStyle: GameTextStyle = { ...scoreFont, fontSize: 76, align: TextAlign.Center };
+const shareNoticeStyle: GameTextStyle = { ...scoreFont, fontSize: 18, align: TextAlign.Center };
 const gameUrl = 'https://mcastiello.github.io/spacerunner/';
 
 interface ScoreDisplayProps {
@@ -59,10 +59,10 @@ export function ScoreHud({ width, height, score, lives, shieldSeconds, textHeigh
   const shieldIconRadius = iconWidth / 2;
 
   function measureScore(parent: HudParent) {
-    // Measure after PixiText finishes applying its style so the life icons match the text height.
+    // Match the life icons to the displayed score height after its text style is applied.
     queueMicrotask(() => {
       const bounds = parent.getChildByLabel('score-hud')?.getLocalBounds();
-      if (bounds?.height) onTextHeightChange(bounds.height);
+      if (bounds?.height) onTextHeightChange(bounds.height / TEXT_RASTER_SCALE);
     });
   }
 
@@ -85,13 +85,13 @@ export function ScoreHud({ width, height, score, lives, shieldSeconds, textHeigh
             <PixiContainer x={shieldIconRadius} y={shieldIconRadius}>
               <ShieldDisc radius={shieldIconRadius} name="shield-hud-icon" />
             </PixiContainer>
-            <PixiText x={spacing} y={shieldIconRadius} anchorY={0.5} style={shieldHudStyle} name="shield-countdown">
+            <GameText x={spacing} y={shieldIconRadius} anchorY={0.5} style={shieldHudStyle} name="shield-countdown">
               {`${shieldSeconds}s`}
-            </PixiText>
+            </GameText>
           </PixiContainer>
         )}
       </PixiContainer>
-      <PixiText
+      <GameText
         x={width - inset}
         y={inset}
         scaleX={scale}
@@ -103,7 +103,7 @@ export function ScoreHud({ width, height, score, lives, shieldSeconds, textHeigh
         onAdded={measureScore}
       >
         {`Points: ${formatScore(score)}`}
-      </PixiText>
+      </GameText>
     </>
   );
 }
@@ -203,7 +203,7 @@ function ShareButton({ score, x, y, scale }: ShareButtonProps) {
   return (
     <>
       {notice && (
-        <PixiText
+        <GameText
           x={x}
           y={y - 58 * scale}
           scaleX={scale}
@@ -214,7 +214,7 @@ function ShareButton({ score, x, y, scale }: ShareButtonProps) {
           zIndex={2}
         >
           {notice}
-        </PixiText>
+        </GameText>
       )}
       <MenuButton label="Share" x={x} y={y} scale={scale} zIndex={2} onClick={shareScore} />
     </>
@@ -243,12 +243,12 @@ export function ScoreScreen({ width, height, score, onBack, onExit }: ScoreScree
         </Rectangle>
       </PixiGraphics>
       <PixiContainer x={centerX} y={scoreY} scaleX={scale} scaleY={scale} zIndex={1}>
-        <PixiText y={-40} anchorX={0.5} anchorY={0.5} style={resultLabelStyle}>
+        <GameText y={-40} anchorX={0.5} anchorY={0.5} style={resultLabelStyle}>
           Your score is:
-        </PixiText>
-        <PixiText y={32} anchorX={0.5} anchorY={0.5} style={resultScoreStyle}>
+        </GameText>
+        <GameText y={32} anchorX={0.5} anchorY={0.5} style={resultScoreStyle}>
           {formatScore(score)}
-        </PixiText>
+        </GameText>
       </PixiContainer>
       <ShareButton score={score} x={centerX} y={buttonY - 112 * scale} scale={scale} />
       <MenuButton label="Back" x={centerX - buttonOffset} y={buttonY} scale={scale} zIndex={2} onClick={onBack} />
